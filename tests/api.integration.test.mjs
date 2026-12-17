@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const base = process.env.API_BASE_URL ?? "http://127.0.0.1:4000";
+const origin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
+const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+const password = "CorrectHorseBattery42!";
+
+async function call(path, { method = "GET", body, cookie } = {}) {
+  const headers = { Origin: origin };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (cookie) headers.Cookie = cookie;
+  const response = await fetch(base + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { response, data, setCookie: response.headers.get("set-cookie") };
+}
+
+function cookiePair(setCookie) {
+  assert.ok(setCookie, "server must issue a session cookie");
+  return setCookie.split(";")[0];
+}
+
+test("authentication and tenant isolation", async () => {
+  const first = await call("/v1/auth/register", {
+    method: "POST",
+    body: { displayName: "AMAL Test Owner A", email: `owner-a-${suffix}@example.test`, password },
+  });
+  assert.equal(first.response.status, 201, JSON.stringify(first.data));
+  assert.ok(first.data.user.id);
+  assert.equal("password" in first.data.user, false);
+  const firstCookie = cookiePair(first.setCookie);
+
+  const businessA = await call("/v1/owner/businesses", {
+    method: "POST", cookie: firstCookie,
+    body: { name: "Test Cafe A", slug: `test-cafe-a-${suffix}` },
+  });
+  assert.equal(businessA.response.status, 201, JSON.stringify(businessA.data));
+  const businessAId = businessA.data.business.id;
+
+  const categoryA = await call(`/v1/owner/businesses/${businessAId}/categories`, {
+    method: "POST", cookie: firstCookie, body: { name: "Coffee" },
+  });
+  assert.equal(categoryA.response.status, 201, JSON.stringify(categoryA.data));
+
+  const productA = await call(`/v1/owner/businesses/${businessAId}/products`, {
+    method: "POST", cookie: firstCookie,
+    body: { categoryId: categoryA.data.category.id, name: "Macchiato", priceMinor: 6500 },
+  });
+  assert.equal(productA.response.status, 201, JSON.stringify(productA.data));
+
+  const menuA = await call(`/v1/owner/businesses/${businessAId}/menu`, { cookie: firstCookie });
+  assert.equal(menuA.response.status, 200, JSON.stringify(menuA.data));
+  assert.equal(menuA.data.products.length, 1);
+  assert.equal(menuA.data.products[0].name, "Macchiato");
+
+  const second = await call("/v1/auth/register", {
+    method: "POST",
+    body: { displayName: "AMAL Test Owner B", email: `owner-b-${suffix}@example.test`, password },
+  });
+  assert.equal(second.response.status, 201, JSON.stringify(second.data));
+  const secondCookie = cookiePair(second.setCookie);
+
+  const businessesB = await call("/v1/owner/businesses", { cookie: secondCookie });
+  assert.equal(businessesB.response.status, 200);
+  assert.equal(businessesB.data.businesses.length, 0);
+
+  const crossTenantRead = await call(`/v1/owner/businesses/${businessAId}/menu`, { cookie: secondCookie });
+  assert.equal(crossTenantRead.response.status, 403);
+
+  const crossTenantWrite = await call(`/v1/owner/businesses/${businessAId}/categories`, {
+    method: "POST", cookie: secondCookie, body: { name: "Unauthorized category" },
+  });
+  assert.equal(crossTenantWrite.response.status, 403);
+
+  const login = await call("/v1/auth/login", {
+    method: "POST",
+    body: { email: `owner-a-${suffix}@example.test`, password },
+  });
+  assert.equal(login.response.status, 200, JSON.stringify(login.data));
+  assert.ok(login.setCookie?.includes("HttpOnly"));
+
+  const logout = await call("/v1/auth/logout", { method: "POST", cookie: firstCookie, body: {} });
+  assert.equal(logout.response.status, 200);
+});
