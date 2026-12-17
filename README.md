@@ -15,7 +15,7 @@ Requirements: Node.js 20.11+, pnpm 10+, PostgreSQL 15+.
 2. Run `pnpm install`.
 3. Apply `database/migrations/0001_initial_schema.sql` using a migration/owner database role.
 4. Create a separate restricted runtime role, for example `amal_app`, with no `BYPASSRLS` and no table ownership; apply `database/migrations/0002_runtime_grants.sql` after creating that role.
-5. Apply `database/migrations/0003_platform_admin.sql` `0004_email_auth_tokens.sql`, and `0005_google_signin.sql` as the schema owner.
+5. Apply `database/migrations/0003_platform_admin.sql`, `0004_email_auth_tokens.sql`, and `0005_google_signin.sql` as the schema owner.
 6. Set `DATABASE_URL` to the restricted runtime role's connection string.
 7. Configure the SMTP values in `.env` for real verification and password recovery email delivery. Without SMTP, development mode writes the message link to the API log; production requires SMTP.
 8. To enable Google sign-in, create a Google OAuth Web client and set the same client ID in `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
@@ -40,7 +40,9 @@ The web application runs on port 3000 and the API on port 4000. Configure `API_I
 
   Never expose an API endpoint that lets users grant themselves this flag. Admin status changes and business approval actions are recorded in `platform_audit_events`.
 - Session cookies are automatically marked `Secure` when `NODE_ENV=production`; local HTTP development uses `COOKIE_SECURE=false`. Always use HTTPS in production. Do not use production credentials in development.
-- Google Sign-In, managed file uploads (the current image fields accept validated HTTPS/HTTP image URLs), and final production hardening remain future work.
+- Google Sign-In is implemented using verified Google ID tokens; configure the same OAuth Web client ID in the API and web environments to enable it.
+- Managed file uploads remain future work. The current image fields accept validated external HTTP(S) image URLs; use trusted HTTPS image hosting until managed storage is added.
+- Production hosting, SMTP delivery, Google OAuth credentials, backups, monitoring, and security review must be completed before public launch.
 
 ## MVP boundaries
 Customers browse public menus without accounts. The MVP does not process or hold customer payments and does not include customer ordering or delivery.
