@@ -145,6 +145,20 @@ test("authentication and tenant isolation", async () => {
   const unauthenticated = await call(`/v1/owner/businesses/${businessAId}/menu`);
   assert.equal(unauthenticated.response.status, 401);
 
+
+  const adminCookie = process.env.TEST_ADMIN_COOKIE;
+  assert.ok(adminCookie, "CI must provide a seeded platform-admin session");
+  const pendingQueue = await call("/v1/platform/businesses?status=pending", { cookie: adminCookie });
+  assert.equal(pendingQueue.response.status, 200, JSON.stringify(pendingQueue.data));
+  assert.ok(pendingQueue.data.businesses.some(b => b.id === businessAId));
+  const approval = await call(`/v1/platform/businesses/${businessAId}/status`, {
+    method: "PATCH", cookie: adminCookie, body: { status: "active" },
+  });
+  assert.equal(approval.response.status, 200, JSON.stringify(approval.data));
+  assert.equal(approval.data.business.status, "active");
+  const publishedMenu = await call(`/v1/public/menus/test-cafe-a-${suffix}`);
+  assert.equal(publishedMenu.response.status, 200, JSON.stringify(publishedMenu.data));
+
   const logout = await call("/v1/auth/logout", { method: "POST", cookie: firstCookie, body: {} });
   assert.equal(logout.response.status, 200);
 });
