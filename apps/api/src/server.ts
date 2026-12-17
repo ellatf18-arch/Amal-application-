@@ -30,7 +30,7 @@ app.addHook("preHandler", async (request, reply) => {
   }
 });
 
-type AuthUser = { id: string; email: string; displayName: string };
+type AuthUser = { id: string; email: string; displayName: string; isPlatformAdmin: boolean };
 type DbClient = pg.PoolClient;
 
 function requirePool(): pg.Pool {
@@ -62,14 +62,14 @@ async function authenticate(request: FastifyRequest): Promise<AuthUser | null> {
   const token = request.cookies[cookieName];
   if (!token || !pool) return null;
   const result = await pool.query(
-    `select u.id, u.email, u.display_name
+    `select u.id, u.email, u.display_name, u.is_platform_admin
      from auth_sessions s join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()
      limit 1`,
     [tokenHash(token)],
   );
   if (!result.rowCount) return null;
-  return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name };
+  return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name, isPlatformAdmin: result.rows[0].is_platform_admin };
 }
 async function requireUser(request: FastifyRequest, reply: FastifyReply): Promise<AuthUser | null> {
   const user = await authenticate(request);
@@ -486,6 +486,66 @@ app.delete("/v1/owner/businesses/:businessId/products/:productId", async (reques
     if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Product not found" });
     request.log.error(error);
     return reply.code(503).send({ error: "Unable to delete product" });
+  }
+});
+
+
+async function requirePlatformAdmin(request: FastifyRequest, reply: FastifyReply): Promise<AuthUser | null> {
+  const user = await requireUser(request, reply);
+  if (!user) return null;
+  if (!user.isPlatformAdmin) {
+    reply.code(403).send({ error: "Platform administrator access is required" });
+    return null;
+  }
+  return user;
+}
+
+app.get("/v1/platform/businesses", async (request, reply) => {
+  const admin = await requirePlatformAdmin(request, reply);
+  if (!admin) return;
+  const query = z.object({ status: z.enum(["pending", "active", "suspended", "archived"]).default("pending") }).safeParse(request.query);
+  if (!query.success) return reply.code(400).send({ error: "Invalid business status filter" });
+  try {
+    return await withUser(admin.id, async client => {
+      const result = await client.query(
+        `select b.id,b.name,b.slug,b.status,b.phone,b.address,b.description,b.created_at,
+                u.email as owner_email,u.display_name as owner_name
+         from businesses b join app_users u on u.id=b.created_by
+         where b.status=$1 order by b.created_at asc`,
+        [query.data.status],
+      );
+      return { businesses: result.rows };
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to load platform businesses" });
+  }
+});
+
+app.patch("/v1/platform/businesses/:businessId/status", async (request, reply) => {
+  const admin = await requirePlatformAdmin(request, reply);
+  if (!admin) return;
+  const params = z.object({ businessId: z.string().uuid() }).safeParse(request.params);
+  const body = z.object({ status: z.enum(["active", "suspended", "archived"]) }).safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid business status change" });
+  try {
+    const business = await withUser(admin.id, async client => {
+      const updated = await client.query(
+        "update businesses set status=$2,updated_at=now() where id=$1 returning id,name,slug,status",
+        [params.data.businessId, body.data.status],
+      );
+      if (!updated.rows.length) throw new Error("NOT_FOUND");
+      await client.query(
+        "insert into platform_audit_events(actor_user_id,action,target_type,target_id,details) values($1,$2,'business',$3,$4::jsonb)",
+        [admin.id, "business.status." + body.data.status, params.data.businessId, JSON.stringify({ status: body.data.status })],
+      );
+      return updated.rows[0];
+    });
+    return { business };
+  } catch (error) {
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Business not found" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to update business status" });
   }
 });
 
