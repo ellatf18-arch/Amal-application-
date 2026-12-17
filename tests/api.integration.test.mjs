@@ -50,6 +50,12 @@ test("authentication and tenant isolation", async () => {
   assert.equal(profileUpdate.data.business.name, "Test Cafe A Updated");
   assert.equal(profileUpdate.data.business.logo_url, "https://cdn.example.test/logo.png");
 
+
+  const invalidBranding = await call(`/v1/owner/businesses/${businessAId}`, {
+    method: "PATCH", cookie: firstCookie, body: { logoUrl: "javascript:alert(1)" },
+  });
+  assert.equal(invalidBranding.response.status, 400);
+
   const categoryA = await call(`/v1/owner/businesses/${businessAId}/categories`, {
     method: "POST", cookie: firstCookie, body: { name: "Coffee" },
   });
