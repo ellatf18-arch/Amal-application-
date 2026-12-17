@@ -13,9 +13,10 @@ Requirements: Node.js 20.11+, pnpm 10+, PostgreSQL 15+.
 
 1. Copy `.env.example` to `.env` and configure `DATABASE_URL`.
 2. Run `pnpm install`.
-3. Apply the SQL migration using a migration/owner database role.
-4. Configure the application database role as a non-owner with the required table privileges. RLS is not a substitute for a restricted runtime role.
-5. Run `pnpm dev`.
+3. Apply `database/migrations/0001_initial_schema.sql` using a migration/owner database role.
+4. Create a separate restricted runtime role, for example `amal_app`, with no `BYPASSRLS` and no table ownership; apply `database/migrations/0002_runtime_grants.sql` after creating that role.
+5. Set `DATABASE_URL` to the restricted runtime role's connection string.
+6. Run `pnpm dev`.
 
 The web application runs on port 3000 and the API on port 4000. Configure `API_INTERNAL_URL` for server-side web requests.
 
