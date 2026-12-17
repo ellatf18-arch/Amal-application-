@@ -203,6 +203,12 @@ test("authentication and tenant isolation", async () => {
     method: "POST", body: { token: forgot.data.resetToken, password: "NewCorrectHorseBattery57!" },
   });
   assert.equal(resetPassword.response.status, 200, JSON.stringify(resetPassword.data));
+  const reusedReset = await call("/v1/auth/reset-password", {
+    method: "POST", body: { token: forgot.data.resetToken, password: "AnotherCorrectHorseBattery58!" },
+  });
+  assert.equal(reusedReset.response.status, 400);
+  const oldLoginSession = await call("/v1/auth/me", { cookie: cookiePair(login.setCookie) });
+  assert.equal(oldLoginSession.response.status, 401);
   const oldPasswordLogin = await call("/v1/auth/login", {
     method: "POST", body: { email: `owner-a-${suffix}@example.test`, password },
   });
