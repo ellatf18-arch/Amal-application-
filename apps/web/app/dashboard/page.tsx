@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Pencil, Plus, QrCode, Store, Trash2, Utensils } from "lucide-react";
+import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Pencil, Plus, QrCode, ShieldCheck, Store, Trash2, Utensils } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
-type User = { id: string; email: string; displayName: string };
+type User = { id: string; email: string; displayName: string; isPlatformAdmin?: boolean };
 type Business = { id: string; name: string; slug: string; status: string; currency: string; role: string; description?: string | null; phone?: string | null; address?: string | null };
 type Category = { id: string; name: string; description: string | null; is_visible: boolean };
 type Product = { id: string; category_id: string; name: string; description: string | null; price_minor: number; image_url: string | null; is_available: boolean };
@@ -195,7 +195,7 @@ export default function DashboardPage() {
   if (loading) return <main className="dashboard-loading">Loading your AMAL workspace…</main>;
 
   return <main className="dashboard-shell">
-    <aside className="dashboard-sidebar"><a href="/" className="brand"><span className="brand-mark">أ</span><span>AMAL<small>BUSINESS WORKSPACE</small></span></a><div className="sidebar-label">WORKSPACE</div><a className="sidebar-link active" href="/dashboard"><Store size={17}/> My businesses</a><a className="sidebar-link" href="/qr"><QrCode size={17}/> QR Studio</a><div className="sidebar-bottom"><div className="user-chip"><div className="user-avatar">{user?.displayName.slice(0,1).toUpperCase()}</div><div><b>{user?.displayName}</b><small>{user?.email}</small></div></div><button className="logout-button" onClick={logout}><LogOut size={16}/> Sign out</button></div></aside>
+    <aside className="dashboard-sidebar"><a href="/" className="brand"><span className="brand-mark">أ</span><span>AMAL<small>BUSINESS WORKSPACE</small></span></a><div className="sidebar-label">WORKSPACE</div><a className="sidebar-link active" href="/dashboard"><Store size={17}/> My businesses</a><a className="sidebar-link" href="/qr"><QrCode size={17}/> QR Studio</a>{user?.isPlatformAdmin && <a className="sidebar-link" href="/admin"><ShieldCheck size={17}/> Platform admin</a>}<div className="sidebar-bottom"><div className="user-chip"><div className="user-avatar">{user?.displayName.slice(0,1).toUpperCase()}</div><div><b>{user?.displayName}</b><small>{user?.email}</small></div></div><button className="logout-button" onClick={logout}><LogOut size={16}/> Sign out</button></div></aside>
     <section className="dashboard-main">
       <header className="dashboard-header"><div><span className="section-kicker">BUSINESS MANAGEMENT</span><h1>Your workspace</h1><p>Manage your business profile and digital menu.</p></div><a className="dashboard-public-link" href="/">View AMAL website <ArrowUpRight size={15}/></a></header>
       {error && <div className="dashboard-alert error">{error}</div>}{message && <div className="dashboard-alert">{message}</div>}
