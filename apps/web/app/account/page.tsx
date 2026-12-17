@@ -11,6 +11,8 @@ export default function AccountPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [resending, setResending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,10 +27,37 @@ export default function AccountPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to sign in");
+      if (mode === "register") {
+        setNotice(data.emailSent
+          ? "Your account is created. Check your inbox for the verification link before opening your business workspace."
+          : "Your account is created, but email delivery is not configured yet. You can request another verification email after SMTP is configured.");
+        setPassword("");
+        return;
+      }
+      const meResponse = await fetch(`${API}/v1/auth/me`, { credentials: "include" });
+      const me = await meResponse.json();
+      if (!me.user?.emailVerified) {
+        setNotice("Your email address is not verified yet. Open the verification link we sent to your inbox.");
+        return;
+      }
       window.location.assign("/dashboard");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Network error. Check the API service.");
     } finally { setBusy(false); }
+  }
+
+
+  async function resendVerification() {
+    setResending(true); setError("");
+    try {
+      const response = await fetch(`${API}/v1/auth/resend-verification`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to resend verification");
+      setNotice(data.message ?? "Verification email sent.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to resend verification"); }
+    finally { setResending(false); }
   }
 
   return <main className="account-shell">
@@ -43,10 +72,11 @@ export default function AccountPage() {
         {mode === "register" && <label>Your name<div className="account-input"><UserRound size={17}/><input required minLength={2} maxLength={160} value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Your full name"/></div></label>}
         <label>Email address<div className="account-input"><Mail size={17}/><input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></div></label>
         <label>Password<div className="account-input"><LockKeyhole size={17}/><input required type="password" minLength={10} maxLength={72} autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 10 characters"/></div></label>
-        {error && <p className="account-error">{error}</p>}
+        {error && <p className="account-error">{error}</p>}{notice && <div className="account-notice"><p>{notice}</p><button type="button" onClick={resendVerification} disabled={resending}>{resending ? "Sending…" : "Resend verification email"}</button></div>}
         <button className="account-submit" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}</button>
       </form>
-      <p className="account-legal">By continuing, you agree to use AMAL responsibly. Email verification and password recovery will be added before public commercial launch.</p>
+      {mode === "login" && <a className="forgot-link" href="/forgot-password">Forgot your password?</a>}
+      <p className="account-legal">Verify your email address to protect your account and unlock your business workspace.</p>
     </section>
   </main>;
 }
