@@ -224,7 +224,7 @@ app.get("/v1/owner/businesses", async (request, reply) => {
   try {
     return await withUser(user.id, async client => {
       const result = await client.query(
-        `select b.id,b.name,b.slug,b.status,b.currency,m.role
+        `select b.id,b.name,b.slug,b.status,b.currency,b.description,b.phone,b.address,m.role
          from businesses b join business_memberships m on m.business_id=b.id
          where m.user_id=$1 order by b.created_at desc`,
         [user.id],
@@ -234,6 +234,46 @@ app.get("/v1/owner/businesses", async (request, reply) => {
   } catch (error) {
     request.log.error(error);
     return reply.code(503).send({ error: "Unable to load businesses" });
+  }
+});
+
+
+const businessUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(160).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+});
+app.patch("/v1/owner/businesses/:businessId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid() }).safeParse(request.params);
+  const body = businessUpdateSchema.safeParse(request.body);
+  if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "Invalid business profile update" });
+  try {
+    const business = await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId, ["owner", "manager"]))) throw new Error("FORBIDDEN");
+      const columns = { name: "name", description: "description", phone: "phone", address: "address" } as const;
+      const values: unknown[] = [params.data.businessId];
+      const updates: string[] = [];
+      for (const key of Object.keys(body.data) as (keyof typeof columns)[]) {
+        values.push(body.data[key]);
+        updates.push(columns[key] + "=$" + values.length);
+      }
+      updates.push("updated_at=now()");
+      const result = await client.query(
+        "update businesses set " + updates.join(",") + " where id=$1 returning id,name,slug,status,currency,description,phone,address",
+        values,
+      );
+      if (!result.rows.length) throw new Error("NOT_FOUND");
+      return result.rows[0];
+    });
+    return { business };
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "Only a business owner or manager can update its profile" });
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Business not found" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to update business profile" });
   }
 });
 
