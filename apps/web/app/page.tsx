@@ -18,7 +18,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#"><span className="brand-mark">أ</span><span>AMAL<small>HOPE FOR BUSINESS</small></span></a>
-        <div className="nav-links"><a href="#features">Features</a><a href="#preview">Menu preview</a><a href="/qr">QR Studio</a><a className="nav-cta" href="#start">Get started <ArrowUpRight size={16}/></a></div>
+        <div className="nav-links"><a href="#features">Features</a><a href="#preview">Menu preview</a><a href="/qr">QR Studio</a><a className="nav-cta" href="/account">Business login <ArrowUpRight size={16}/></a></div>
       </nav>
       <section className="hero wrap">
         <div className="hero-copy">
