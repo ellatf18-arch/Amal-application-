@@ -96,6 +96,10 @@ async function sendActionEmail(to: string, subject: string, textBody: string, ht
 async function createActionToken(client: DbClient, userId: string, purpose: "email_verification" | "password_reset", minutes: number): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await client.query(
+    "update email_action_tokens set consumed_at=now() where user_id=$1 and purpose=$2 and consumed_at is null",
+    [userId, purpose],
+  );
+  await client.query(
     "insert into email_action_tokens(user_id,purpose,token_hash,expires_at) values($1,$2,$3,now()+($4::text || ' minutes')::interval)",
     [userId, purpose, tokenHash(token), minutes],
   );
@@ -273,7 +277,7 @@ app.post("/v1/auth/verify-email", { config: { rateLimit: { max: 10, timeWindow: 
       return reply.code(400).send({ error: "Verification link is invalid or expired" });
     }
     await client.query("update app_users set email_verified_at=coalesce(email_verified_at,now()),updated_at=now() where id=$1", [token.rows[0].user_id]);
-    await client.query("update email_action_tokens set consumed_at=now() where id=$1", [token.rows[0].id]);
+    await client.query("update email_action_tokens set consumed_at=now() where user_id=$1 and purpose='email_verification' and consumed_at is null", [token.rows[0].user_id]);
     await client.query("commit");
     return { ok: true, message: "Email address verified. You can now use your AMAL workspace." };
   } catch (error) {
