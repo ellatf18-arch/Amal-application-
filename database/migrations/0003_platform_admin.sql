@@ -58,4 +58,5 @@ create table if not exists platform_audit_events (
 );
 create index if not exists platform_audit_events_created_idx
   on platform_audit_events(created_at desc);
-grant select, insert on platform_audit_events to amal_app;
+revoke update on app_users from amal_app;
+grant insert on platform_audit_events to amal_app;
