@@ -140,6 +140,18 @@ export default function DashboardPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to update category"); }
   }
 
+
+  async function toggleCategoryVisibility(category: Category) {
+    setError(""); setMessage("");
+    try {
+      await api(`/v1/owner/businesses/${selected}/categories/${category.id}`, {
+        method: "PATCH", body: JSON.stringify({ isVisible: !category.is_visible }),
+      });
+      await loadMenu(selected);
+      setMessage(category.is_visible ? "Category hidden from the public menu." : "Category shown on the public menu.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to update category visibility"); }
+  }
+
   async function deleteCategory(category: Category) {
     if (!window.confirm(`Delete "${category.name}" and all products inside it? This cannot be undone.`)) return;
     setError(""); setMessage("");
@@ -209,7 +221,7 @@ export default function DashboardPage() {
         <form className="editor-form" onSubmit={addProduct}><h3><ChefHat size={17}/> Add menu item</h3><label>Item name<input required maxLength={160} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="e.g. Macchiato"/></label><label>Category<select required value={productCategory} onChange={e=>setProductCategory(e.target.value)}><option value="">Choose category</option>{menu.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (ETB)<input required type="number" min="0" step="0.01" value={productPrice} onChange={e=>setProductPrice(e.target.value)} placeholder="65.00"/></label><button className="dark-action" disabled={!menu.categories.length}><Plus size={15}/> Add item</button></form></div>
         <div className="menu-list-heading"><h3>Menu items</h3><span>{menu.products.length} items · {menu.categories.length} categories</span></div>
         {menu.categories.length === 0 && <div className="dashboard-empty"><Utensils size={25}/><b>Your menu is empty</b><span>Create a category, then add your first item.</span></div>}
-        {menu.categories.map(category=><div className="menu-category-list" key={category.id}><div className="category-heading"><h4>{category.name}</h4><div className="row-actions"><button className="icon-action" aria-label={"Edit " + category.name} onClick={()=>editCategory(category)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + category.name} onClick={()=>deleteCategory(category)}><Trash2 size={13}/></button></div></div>{menu.products.filter(p=>p.category_id===category.id).map(product=><div className="owner-product-row" key={product.id}><div><b>{product.name}</b><small>{(product.price_minor/100).toLocaleString("en-ET",{style:"currency",currency:"ETB"})}</small></div><div className="row-actions"><button className="icon-action" aria-label={"Edit " + product.name} onClick={()=>editProduct(product)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + product.name} onClick={()=>deleteProduct(product)}><Trash2 size={13}/></button><button className={product.is_available ? "availability on" : "availability off"} onClick={()=>toggleProduct(product)}>{product.is_available ? "Available" : "Unavailable"}</button></div></div>)}</div>)}
+        {menu.categories.map(category=><div className="menu-category-list" key={category.id}><div className="category-heading"><h4>{category.name}</h4><div className="row-actions"><button className={category.is_visible ? "availability on" : "availability off"} onClick={()=>toggleCategoryVisibility(category)}>{category.is_visible ? "Visible" : "Hidden"}</button><button className="icon-action" aria-label={"Edit " + category.name} onClick={()=>editCategory(category)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + category.name} onClick={()=>deleteCategory(category)}><Trash2 size={13}/></button></div></div>{menu.products.filter(p=>p.category_id===category.id).map(product=><div className="owner-product-row" key={product.id}><div><b>{product.name}</b><small>{(product.price_minor/100).toLocaleString("en-ET",{style:"currency",currency:"ETB"})}</small></div><div className="row-actions"><button className="icon-action" aria-label={"Edit " + product.name} onClick={()=>editProduct(product)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + product.name} onClick={()=>deleteProduct(product)}><Trash2 size={13}/></button><button className={product.is_available ? "availability on" : "availability off"} onClick={()=>toggleProduct(product)}>{product.is_available ? "Available" : "Unavailable"}</button></div></div>)}</div>)}
       </section>}
       <footer className="dashboard-footer">AMAL · Digital Menu + QR · Jimma, Ethiopia</footer>
     </section>
