@@ -4,7 +4,7 @@ import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Pencil, Pl
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 type User = { id: string; email: string; displayName: string; isPlatformAdmin?: boolean };
-type Business = { id: string; name: string; slug: string; status: string; currency: string; role: string; description?: string | null; phone?: string | null; address?: string | null };
+type Business = { id: string; name: string; slug: string; status: string; currency: string; role: string; description?: string | null; phone?: string | null; address?: string | null; logo_url?: string | null; cover_url?: string | null };
 type Category = { id: string; name: string; description: string | null; is_visible: boolean };
 type Product = { id: string; category_id: string; name: string; description: string | null; price_minor: number; image_url: string | null; is_available: boolean };
 type MenuData = { categories: Category[]; products: Product[] };
@@ -26,10 +26,13 @@ export default function DashboardPage() {
   const [profileDescription, setProfileDescription] = useState("");
   const [profilePhone, setProfilePhone] = useState("");
   const [profileAddress, setProfileAddress] = useState("");
+  const [profileLogoUrl, setProfileLogoUrl] = useState("");
+  const [profileCoverUrl, setProfileCoverUrl] = useState("");
   const [slug, setSlug] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [productName, setProductName] = useState("");
   const [productPrice, setProductPrice] = useState("");
+  const [productImageUrl, setProductImageUrl] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -71,6 +74,8 @@ export default function DashboardPage() {
     setProfileDescription(business.description ?? "");
     setProfilePhone(business.phone ?? "");
     setProfileAddress(business.address ?? "");
+    setProfileLogoUrl(business.logo_url ?? "");
+    setProfileCoverUrl(business.cover_url ?? "");
   }, [selected, businesses]);
 
   async function createBusiness(event: React.FormEvent) {
@@ -92,6 +97,7 @@ export default function DashboardPage() {
         body: JSON.stringify({
           name: profileName, description: profileDescription || null,
           phone: profilePhone || null, address: profileAddress || null,
+          logoUrl: profileLogoUrl || null, coverUrl: profileCoverUrl || null,
         }),
       });
       setBusinesses(old => old.map(item => item.id === selected ? { ...item, ...result.business } : item));
@@ -114,8 +120,8 @@ export default function DashboardPage() {
     if (!Number.isFinite(amount) || amount < 0) { setError("Enter a valid price."); return; }
     setError(""); setMessage("");
     try {
-      await api(`/v1/owner/businesses/${selected}/products`, { method: "POST", body: JSON.stringify({ categoryId: productCategory, name: productName, priceMinor: Math.round(amount * 100) }) });
-      setProductName(""); setProductPrice(""); await loadMenu(selected); setMessage("Menu item added.");
+      await api(`/v1/owner/businesses/${selected}/products`, { method: "POST", body: JSON.stringify({ categoryId: productCategory, name: productName, priceMinor: Math.round(amount * 100), imageUrl: productImageUrl || undefined }) });
+      setProductName(""); setProductPrice(""); setProductImageUrl(""); await loadMenu(selected); setMessage("Menu item added.");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to add product"); }
   }
 
@@ -209,7 +215,7 @@ export default function DashboardPage() {
             <label>Business name<input required minLength={2} maxLength={160} value={profileName} onChange={e=>setProfileName(e.target.value)}/></label>
             <label>Phone number<input maxLength={40} value={profilePhone} onChange={e=>setProfilePhone(e.target.value)} placeholder="+251…"/></label>
             <label>Address<input maxLength={300} value={profileAddress} onChange={e=>setProfileAddress(e.target.value)} placeholder="Jimma, Ethiopia"/></label>
-            <label>Short description<input maxLength={2000} value={profileDescription} onChange={e=>setProfileDescription(e.target.value)} placeholder="Tell customers about your business"/></label>
+            <label>Short description<input maxLength={2000} value={profileDescription} onChange={e=>setProfileDescription(e.target.value)} placeholder="Tell customers about your business"/></label><label>Logo image URL<input type="url" maxLength={2048} value={profileLogoUrl} onChange={e=>setProfileLogoUrl(e.target.value)} placeholder="https://…"/></label><label>Cover image URL<input type="url" maxLength={2048} value={profileCoverUrl} onChange={e=>setProfileCoverUrl(e.target.value)} placeholder="https://…"/></label>
           </div>
           <button className="dark-action">Save business profile</button>
         </form>}
@@ -218,7 +224,7 @@ export default function DashboardPage() {
       {selected && <section className="dashboard-panel">
         <div className="panel-heading"><div><span className="panel-kicker">02 / DIGITAL MENU</span><h2>Menu editor</h2></div><a className="qr-small-link" href="/qr"><QrCode size={16}/> Create QR</a></div>
         <div className="menu-editor-grid"><form className="editor-form" onSubmit={addCategory}><h3><MenuIcon size={17}/> Add category</h3><label>Category name<input required maxLength={100} value={categoryName} onChange={e=>setCategoryName(e.target.value)} placeholder="Breakfast, Drinks…"/></label><button className="dark-action"><Plus size={15}/> Add category</button></form>
-        <form className="editor-form" onSubmit={addProduct}><h3><ChefHat size={17}/> Add menu item</h3><label>Item name<input required maxLength={160} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="e.g. Macchiato"/></label><label>Category<select required value={productCategory} onChange={e=>setProductCategory(e.target.value)}><option value="">Choose category</option>{menu.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (ETB)<input required type="number" min="0" step="0.01" value={productPrice} onChange={e=>setProductPrice(e.target.value)} placeholder="65.00"/></label><button className="dark-action" disabled={!menu.categories.length}><Plus size={15}/> Add item</button></form></div>
+        <form className="editor-form" onSubmit={addProduct}><h3><ChefHat size={17}/> Add menu item</h3><label>Item name<input required maxLength={160} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="e.g. Macchiato"/></label><label>Category<select required value={productCategory} onChange={e=>setProductCategory(e.target.value)}><option value="">Choose category</option>{menu.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (ETB)<input required type="number" min="0" step="0.01" value={productPrice} onChange={e=>setProductPrice(e.target.value)} placeholder="65.00"/></label><label>Product image URL<input type="url" maxLength={2048} value={productImageUrl} onChange={e=>setProductImageUrl(e.target.value)} placeholder="https://…"/></label><button className="dark-action" disabled={!menu.categories.length}><Plus size={15}/> Add item</button></form></div>
         <div className="menu-list-heading"><h3>Menu items</h3><span>{menu.products.length} items · {menu.categories.length} categories</span></div>
         {menu.categories.length === 0 && <div className="dashboard-empty"><Utensils size={25}/><b>Your menu is empty</b><span>Create a category, then add your first item.</span></div>}
         {menu.categories.map(category=><div className="menu-category-list" key={category.id}><div className="category-heading"><h4>{category.name}</h4><div className="row-actions"><button className={category.is_visible ? "availability on" : "availability off"} onClick={()=>toggleCategoryVisibility(category)}>{category.is_visible ? "Visible" : "Hidden"}</button><button className="icon-action" aria-label={"Edit " + category.name} onClick={()=>editCategory(category)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + category.name} onClick={()=>deleteCategory(category)}><Trash2 size={13}/></button></div></div>{menu.products.filter(p=>p.category_id===category.id).map(product=><div className="owner-product-row" key={product.id}><div><b>{product.name}</b><small>{(product.price_minor/100).toLocaleString("en-ET",{style:"currency",currency:"ETB"})}</small></div><div className="row-actions"><button className="icon-action" aria-label={"Edit " + product.name} onClick={()=>editProduct(product)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + product.name} onClick={()=>deleteProduct(product)}><Trash2 size={13}/></button><button className={product.is_available ? "availability on" : "availability off"} onClick={()=>toggleProduct(product)}>{product.is_available ? "Available" : "Unavailable"}</button></div></div>)}</div>)}
