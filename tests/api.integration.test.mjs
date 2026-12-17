@@ -46,6 +46,13 @@ test("authentication and tenant isolation", async () => {
   });
   assert.equal(categoryA.response.status, 201, JSON.stringify(categoryA.data));
 
+
+  const renamedCategory = await call(`/v1/owner/businesses/${businessAId}/categories/${categoryA.data.category.id}`, {
+    method: "PATCH", cookie: firstCookie, body: { name: "Hot Drinks" },
+  });
+  assert.equal(renamedCategory.response.status, 200);
+  assert.equal(renamedCategory.data.category.name, "Hot Drinks");
+
   const productA = await call(`/v1/owner/businesses/${businessAId}/products`, {
     method: "POST", cookie: firstCookie,
     body: { categoryId: categoryA.data.category.id, name: "Macchiato", priceMinor: 6500 },
@@ -56,6 +63,14 @@ test("authentication and tenant isolation", async () => {
   assert.equal(menuA.response.status, 200, JSON.stringify(menuA.data));
   assert.equal(menuA.data.products.length, 1);
   assert.equal(menuA.data.products[0].name, "Macchiato");
+
+
+  const productPatch = await call(`/v1/owner/businesses/${businessAId}/products/${productA.data.product.id}`, {
+    method: "PATCH", cookie: firstCookie, body: { name: "Large Macchiato", priceMinor: 8500 },
+  });
+  assert.equal(productPatch.response.status, 200);
+  assert.equal(productPatch.data.product.name, "Large Macchiato");
+  assert.equal(productPatch.data.product.price_minor, 8500);
 
   const second = await call("/v1/auth/register", {
     method: "POST",
@@ -82,6 +97,20 @@ test("authentication and tenant isolation", async () => {
   });
   assert.equal(login.response.status, 200, JSON.stringify(login.data));
   assert.ok(login.setCookie?.includes("HttpOnly"));
+
+
+  const productDelete = await call(`/v1/owner/businesses/${businessAId}/products/${productA.data.product.id}`, {
+    method: "DELETE", cookie: firstCookie,
+  });
+  assert.equal(productDelete.response.status, 200);
+
+  const categoryDelete = await call(`/v1/owner/businesses/${businessAId}/categories/${categoryA.data.category.id}`, {
+    method: "DELETE", cookie: firstCookie,
+  });
+  assert.equal(categoryDelete.response.status, 200);
+
+  const unauthenticated = await call(`/v1/owner/businesses/${businessAId}/menu`);
+  assert.equal(unauthenticated.response.status, 401);
 
   const logout = await call("/v1/auth/logout", { method: "POST", cookie: firstCookie, body: {} });
   assert.equal(logout.response.status, 200);
