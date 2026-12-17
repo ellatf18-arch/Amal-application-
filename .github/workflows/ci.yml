@@ -46,8 +46,8 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          ADMIN_PASSWORD_HASH=$(cd apps/api && node --input-type=module -e "import bcrypt from 'bcryptjs'; console.log(await bcrypt.hash('CI-only-Admin-Password-9284', 12))")
-          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -v admin_hash="$ADMIN_PASSWORD_HASH" -c "insert into app_users(email,password_hash,display_name,is_platform_admin,email_verified_at) values('ci-admin@example.test', :'admin_hash', 'CI Platform Admin', true, now())"
+          ADMIN_PASSWORD_HASH_B64=$(cd apps/api && node --input-type=module -e "import bcrypt from 'bcryptjs'; console.log(Buffer.from(await bcrypt.hash('CI-only-Admin-Password-9284', 12)).toString('base64'))")
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "insert into app_users(email,password_hash,display_name,is_platform_admin,email_verified_at) values('ci-admin@example.test', convert_from(decode('$ADMIN_PASSWORD_HASH_B64','base64'),'UTF8'), 'CI Platform Admin', true, now())"
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "insert into auth_sessions(user_id,token_hash,expires_at) select id, encode(digest('ci-platform-admin-session-token','sha256'),'hex'), now() + interval '1 hour' from app_users where email='ci-admin@example.test'"
       - run: pnpm typecheck
       - run: pnpm build
