@@ -172,6 +172,8 @@ export default function DashboardPage() {
     if (name === null || !name.trim()) return;
     const priceText = window.prompt("Price in ETB", (product.price_minor / 100).toFixed(2));
     if (priceText === null) return;
+    const imageUrl = window.prompt("Product image URL (leave empty to remove)", product.image_url ?? "");
+    if (imageUrl === null) return;
     const amount = Number(priceText);
     if (!Number.isFinite(amount) || amount < 0 || amount > 20_000_000) {
       setError("Enter a valid price between 0 and 20,000,000 ETB."); return;
@@ -179,7 +181,7 @@ export default function DashboardPage() {
     setError(""); setMessage("");
     try {
       await api(`/v1/owner/businesses/${selected}/products/${product.id}`, {
-        method: "PATCH", body: JSON.stringify({ name: name.trim(), priceMinor: Math.round(amount * 100) }),
+        method: "PATCH", body: JSON.stringify({ name: name.trim(), priceMinor: Math.round(amount * 100), imageUrl: imageUrl.trim() || null }),
       });
       await loadMenu(selected); setMessage("Menu item updated.");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to update item"); }
