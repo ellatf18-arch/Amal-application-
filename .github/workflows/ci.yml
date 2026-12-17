@@ -40,6 +40,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0001_initial_schema.sql
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "CREATE ROLE amal_app LOGIN PASSWORD 'amal_test_password' NOSUPERUSER NOBYPASSRLS;"
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0002_runtime_grants.sql
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0003_platform_admin.sql
       - run: pnpm typecheck
       - run: pnpm build
       - name: Start API for integration tests
