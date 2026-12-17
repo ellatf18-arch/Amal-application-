@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = `${data.business.name} | Digital Menu`;
   const description = data.business.description?.slice(0, 160) || `Explore the menu and prices at ${data.business.name}.`;
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const canonical = siteUrl ? `${siteUrl.replace(/\\/$/, "")}/m/${encodeURIComponent(slug)}` : undefined;
+  const canonical = siteUrl ? `${siteUrl.replace(/\/$/, "")}/m/${encodeURIComponent(slug)}` : undefined;
   return {
     title,
     description,
