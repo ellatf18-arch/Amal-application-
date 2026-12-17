@@ -1,11 +1,15 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { ArrowDownToLine, QrCode } from "lucide-react";
 
 export default function QrGeneratorPage() {
   const [slug, setSlug] = useState("");
   const [origin, setOrigin] = useState("https://amal.et");
+  useEffect(() => {
+    const requestedSlug = new URLSearchParams(window.location.search).get("slug");
+    if (requestedSlug) setSlug(requestedSlug.toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, ""));
+  }, []);
   const [size, setSize] = useState("1024");
   const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
   const menuUrl = useMemo(() => cleanSlug ? `${origin.replace(/\/$/, "")}/m/${cleanSlug}` : "", [cleanSlug, origin]);
@@ -15,6 +19,14 @@ export default function QrGeneratorPage() {
   async function generate() {
     setError("");
     if (!cleanSlug) { setError("Enter a valid business menu slug."); return; }
+    let parsedOrigin: URL;
+    try { parsedOrigin = new URL(origin); }
+    catch { setError("Enter a valid website domain, including https://."); return; }
+    const localDevelopment = ["localhost", "127.0.0.1"].includes(parsedOrigin.hostname);
+    if (!["https:", ...(localDevelopment ? ["http:"] : [])].includes(parsedOrigin.protocol) || parsedOrigin.username || parsedOrigin.password || parsedOrigin.pathname !== "/" || parsedOrigin.search || parsedOrigin.hash) {
+      setError("Use a secure HTTPS website domain without a path, query or login details.");
+      return;
+    }
     try {
       const image = await QRCode.toDataURL(menuUrl, { width: Number(size), margin: 2, errorCorrectionLevel: "H", color: { dark: "#08261B", light: "#FFFFFF" } });
       setQrData(image);
