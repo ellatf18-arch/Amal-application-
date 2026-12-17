@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Plus, QrCode, Store, Utensils } from "lucide-react";
+import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Pencil, Plus, QrCode, Store, Trash2, Utensils } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 type User = { id: string; email: string; displayName: string };
@@ -97,6 +97,55 @@ export default function DashboardPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to update item"); }
   }
 
+
+  async function editCategory(category: Category) {
+    const name = window.prompt("Edit category name", category.name);
+    if (name === null || !name.trim()) return;
+    setError(""); setMessage("");
+    try {
+      await api(`/v1/owner/businesses/${selected}/categories/${category.id}`, {
+        method: "PATCH", body: JSON.stringify({ name: name.trim() }),
+      });
+      await loadMenu(selected); setMessage("Category updated.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to update category"); }
+  }
+
+  async function deleteCategory(category: Category) {
+    if (!window.confirm(`Delete "${category.name}" and all products inside it? This cannot be undone.`)) return;
+    setError(""); setMessage("");
+    try {
+      await api(`/v1/owner/businesses/${selected}/categories/${category.id}`, { method: "DELETE" });
+      await loadMenu(selected); setMessage("Category and its products deleted.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete category"); }
+  }
+
+  async function editProduct(product: Product) {
+    const name = window.prompt("Edit item name", product.name);
+    if (name === null || !name.trim()) return;
+    const priceText = window.prompt("Price in ETB", (product.price_minor / 100).toFixed(2));
+    if (priceText === null) return;
+    const amount = Number(priceText);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 20_000_000) {
+      setError("Enter a valid price between 0 and 20,000,000 ETB."); return;
+    }
+    setError(""); setMessage("");
+    try {
+      await api(`/v1/owner/businesses/${selected}/products/${product.id}`, {
+        method: "PATCH", body: JSON.stringify({ name: name.trim(), priceMinor: Math.round(amount * 100) }),
+      });
+      await loadMenu(selected); setMessage("Menu item updated.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to update item"); }
+  }
+
+  async function deleteProduct(product: Product) {
+    if (!window.confirm(`Delete "${product.name}" from this menu?`)) return;
+    setError(""); setMessage("");
+    try {
+      await api(`/v1/owner/businesses/${selected}/products/${product.id}`, { method: "DELETE" });
+      await loadMenu(selected); setMessage("Menu item deleted.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete item"); }
+  }
+
   async function logout() {
     try { await api("/v1/auth/logout", { method: "POST", body: "{}" }); } finally { window.location.assign("/"); }
   }
@@ -119,7 +168,7 @@ export default function DashboardPage() {
         <form className="editor-form" onSubmit={addProduct}><h3><ChefHat size={17}/> Add menu item</h3><label>Item name<input required maxLength={160} value={productName} onChange={e=>setProductName(e.target.value)} placeholder="e.g. Macchiato"/></label><label>Category<select required value={productCategory} onChange={e=>setProductCategory(e.target.value)}><option value="">Choose category</option>{menu.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Price (ETB)<input required type="number" min="0" step="0.01" value={productPrice} onChange={e=>setProductPrice(e.target.value)} placeholder="65.00"/></label><button className="dark-action" disabled={!menu.categories.length}><Plus size={15}/> Add item</button></form></div>
         <div className="menu-list-heading"><h3>Menu items</h3><span>{menu.products.length} items · {menu.categories.length} categories</span></div>
         {menu.categories.length === 0 && <div className="dashboard-empty"><Utensils size={25}/><b>Your menu is empty</b><span>Create a category, then add your first item.</span></div>}
-        {menu.categories.map(category=><div className="menu-category-list" key={category.id}><h4>{category.name}</h4>{menu.products.filter(p=>p.category_id===category.id).map(product=><div className="owner-product-row" key={product.id}><div><b>{product.name}</b><small>{(product.price_minor/100).toLocaleString("en-ET",{style:"currency",currency:"ETB"})}</small></div><button className={product.is_available ? "availability on" : "availability off"} onClick={()=>toggleProduct(product)}>{product.is_available ? "Available" : "Unavailable"}</button></div>)}</div>)}
+        {menu.categories.map(category=><div className="menu-category-list" key={category.id}><div className="category-heading"><h4>{category.name}</h4><div className="row-actions"><button className="icon-action" aria-label={"Edit " + category.name} onClick={()=>editCategory(category)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + category.name} onClick={()=>deleteCategory(category)}><Trash2 size={13}/></button></div></div>{menu.products.filter(p=>p.category_id===category.id).map(product=><div className="owner-product-row" key={product.id}><div><b>{product.name}</b><small>{(product.price_minor/100).toLocaleString("en-ET",{style:"currency",currency:"ETB"})}</small></div><div className="row-actions"><button className="icon-action" aria-label={"Edit " + product.name} onClick={()=>editProduct(product)}><Pencil size={13}/></button><button className="icon-action danger" aria-label={"Delete " + product.name} onClick={()=>deleteProduct(product)}><Trash2 size={13}/></button><button className={product.is_available ? "availability on" : "availability off"} onClick={()=>toggleProduct(product)}>{product.is_available ? "Available" : "Unavailable"}</button></div></div>)}</div>)}
       </section>}
       <footer className="dashboard-footer">AMAL · Digital Menu + QR · Jimma, Ethiopia</footer>
     </section>
