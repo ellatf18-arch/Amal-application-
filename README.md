@@ -4,7 +4,7 @@ AMAL (أمل — Hope) is a multi-tenant digital platform for food and hospitali
 
 ## Current implementation
 - Next.js public marketing page, public menu route and QR Studio in `apps/web`.
-- Fastify API in `apps/api` for accounts, sessions, business registration/profile updates, menu category/product create, edit, visibility and delete operations, and protected platform business approval.
+- Fastify API in `apps/api` for accounts, sessions, business registration/profile updates, menu category/product create, edit, visibility and delete operations, business branding and product image URLs, and protected platform business approval.
 - PostgreSQL schema and migrations in `database/migrations`, including restricted runtime grants, platform admin authorization and an audit log.
 - GitHub Actions CI for TypeScript checks, production builds, PostgreSQL-backed authentication tests and tenant-isolation tests.
 
@@ -36,7 +36,7 @@ The web application runs on port 3000 and the API on port 4000. Configure `API_I
 
   Never expose an API endpoint that lets users grant themselves this flag. Admin status changes and business approval actions are recorded in `platform_audit_events`.
 - Session cookies are automatically marked `Secure` when `NODE_ENV=production`; local HTTP development uses `COOKIE_SECURE=false`. Always use HTTPS in production. Do not use production credentials in development.
-- Email verification, password recovery, Google Sign-In, managed image storage and production hardening remain future work.
+- Email verification, password recovery, Google Sign-In, managed file uploads (the current image fields accept validated HTTPS/HTTP image URLs), and production hardening remain future work.
 
 ## MVP boundaries
 Customers browse public menus without accounts. The MVP does not process or hold customer payments and does not include customer ordering or delivery.
