@@ -102,23 +102,31 @@ async function createActionToken(client: DbClient, userId: string, purpose: "ema
   return token;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character] ?? character);
+}
+
 async function deliverVerificationEmail(user: { email: string; displayName: string }, token: string): Promise<boolean> {
   const url = `${webOrigin}/verify-email?token=${encodeURIComponent(token)}`;
+  const name = escapeHtml(user.displayName);
   return sendActionEmail(
     user.email,
     "Verify your AMAL email address",
     `Hello ${user.displayName}, verify your AMAL account by opening: ${url}`,
-    `<p>Hello ${user.displayName},</p><p>Verify your AMAL account:</p><p><a href="${url}">Verify email address</a></p><p>This link expires in 30 minutes.</p>`,
+    `<p>Hello ${name},</p><p>Verify your AMAL account:</p><p><a href="${url}">Verify email address</a></p><p>This link expires in 30 minutes.</p>`,
   );
 }
 
 async function deliverPasswordResetEmail(user: { email: string; displayName: string }, token: string): Promise<boolean> {
   const url = `${webOrigin}/reset-password?token=${encodeURIComponent(token)}`;
+  const name = escapeHtml(user.displayName);
   return sendActionEmail(
     user.email,
     "Reset your AMAL password",
     `Hello ${user.displayName}, reset your AMAL password by opening: ${url}`,
-    `<p>Hello ${user.displayName},</p><p>Reset your AMAL password:</p><p><a href="${url}">Reset password</a></p><p>This link expires in 20 minutes. If you did not request this, ignore this email.</p>`,
+    `<p>Hello ${name},</p><p>Reset your AMAL password:</p><p><a href="${url}">Reset password</a></p><p>This link expires in 20 minutes. If you did not request this, ignore this email.</p>`,
   );
 }
 
