@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated AMAL user profile, role assignment, and localization preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name of the user." },
+        "email": { "type": "string", "description": "User email address." },
+        "role": {
+          "type": "string",
+          "enum": ["BUSINESS_OWNER", "CUSTOMER", "RESTAURANT_MANAGER", "HOTEL_MANAGER", "EMPLOYEE", "DELIVERY", "PLATFORM_ADMIN", "SUPPORT"]
+        },
+        "preferredLanguage": { "type": "string", "enum": ["en", "am", "om"] },
+        "lowBandwidthMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "displayName", "role", "preferredLanguage", "lowBandwidthMode", "createdAt", "updatedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Multi-tenant hospitality or food business registered on AMAL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Authenticated owner UID." },
+        "name": { "type": "string" },
+        "slug": { "type": "string" },
+        "businessType": {
+          "type": "string",
+          "enum": ["RESTAURANT", "HOTEL", "CAFE", "JUICE_SHOP", "FAST_FOOD", "BAKERY", "TRADITIONAL", "COMBO"]
+        },
+        "description": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "paymentMethods": { "type": "array" },
+        "telebirrAccount": { "type": "string" },
+        "cbeAccount": { "type": "string" },
+        "planTier": { "type": "string", "enum": ["STANDARD", "PREMIUM", "PREMIUM_PLUS"] },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "SUSPENDED"] },
+        "menuPublished": { "type": "boolean" },
+        "qrVersion": { "type": "integer" },
+        "menuViewsCount": { "type": "integer" },
+        "qrScansCount": { "type": "integer" },
+        "primaryBrandColor": { "type": "string" },
+        "branchCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "slug", "businessType", "city", "planTier",
+        "approvalStatus", "menuPublished", "qrVersion", "menuViewsCount",
+        "qrScansCount", "branchCount", "createdAt", "updatedAt"
+      ]
+    },
+    "MenuCategory": {
+      "title": "MenuCategory",
+      "description": "Digital menu category scoped to a business.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "name", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "MenuProduct": {
+      "title": "MenuProduct",
+      "description": "Product item inside a business digital menu.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "priceEtb": { "type": "number" },
+        "available": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "dietaryTag": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "categoryId", "name", "priceEtb", "available", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "BusinessBranch": {
+      "title": "BusinessBranch",
+      "description": "Physical branch of a registered business.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "name": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "name", "city", "active", "createdAt", "updatedAt"]
+    },
+    "PublicMenuSnapshot": {
+      "title": "PublicMenuSnapshot",
+      "description": "Sanitized public menu snapshot served for amal.et/m/{slug} without exposing PII or private analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "slug": { "type": "string" },
+        "businessName": { "type": "string" },
+        "businessType": { "type": "string" },
+        "description": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "paymentMethods": { "type": "array" },
+        "published": { "type": "boolean" },
+        "qrVersion": { "type": "integer" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "slug", "businessName", "businessType", "city", "published", "qrVersion", "items", "createdAt", "updatedAt"]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Manual bank verification request for AMAL subscription tier upgrades.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "requestedPlan": { "type": "string", "enum": ["STANDARD", "PREMIUM", "PREMIUM_PLUS"] },
+        "paymentMethod": { "type": "string", "enum": ["TELEBIRR", "CBE_BIRR", "CBE_BANK", "OTHER_ETHIOPIAN_BANK"] },
+        "transactionRef": { "type": "string" },
+        "amountNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "APPROVED", "REJECTED"] },
+        "reviewedByUid": { "type": "string" },
+        "reviewNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "businessName", "requestedPlan", "paymentMethod", "transactionRef", "status", "createdAt", "updatedAt"]
+    },
+    "BusinessPaymentVerification": {
+      "title": "BusinessPaymentVerification",
+      "description": "Direct customer-to-business Ethiopian payment verification log (daily quota resets at midnight Africa/Addis_Ababa).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "channel": { "type": "string", "enum": ["TELEBIRR", "CBE_BIRR", "CBE_BANK", "OTHER_BANK"] },
+        "customerReference": { "type": "string" },
+        "amountEtb": { "type": "number" },
+        "quotaDayKey": { "type": "string" },
+        "tierUsed": { "type": "string", "enum": ["FREE_DAILY_QUOTA", "PAID_QUOTA"] },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "FLAGGED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "channel", "customerReference", "amountEtb", "quotaDayKey", "tierUsed", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable security and operational audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "businessId": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetType", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and localization preferences."
+    },
+    "/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/Business" },
+      "description": "Registered AMAL businesses isolated by ownerId."
+    },
+    "/businesses/{businessId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/MenuCategory" },
+      "description": "Menu categories belonging to a business."
+    },
+    "/businesses/{businessId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/MenuProduct" },
+      "description": "Menu products belonging to a business."
+    },
+    "/businesses/{businessId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/BusinessBranch" },
+      "description": "Multi-branch locations belonging to a business."
+    },
+    "/public_menus/{slug}": {
+      "schema": { "$ref": "#/entities/PublicMenuSnapshot" },
+      "description": "Published non-PII public menus for amal.et/m/{slug}."
+    },
+    "/subscription_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Manual subscription payment verification queue."
+    },
+    "/payment_verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/BusinessPaymentVerification" },
+      "description": "Direct customer-to-business payment verification entries."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable operational and administrative audit logs."
+    }
+  }
+}

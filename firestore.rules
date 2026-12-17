@@ -1,0 +1,434 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 64 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email == 'ella.tf18@gmail.com' &&
+         request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+             data.role in ['BUSINESS_OWNER', 'CUSTOMER', 'RESTAURANT_MANAGER', 'HOTEL_MANAGER', 'EMPLOYEE', 'DELIVERY', 'PLATFORM_ADMIN', 'SUPPORT'] &&
+             data.preferredLanguage in ['en', 'am', 'om'] &&
+             data.lowBandwidthMode is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBusiness(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             isValidSlug(data.slug) &&
+             data.businessType in ['RESTAURANT', 'HOTEL', 'CAFE', 'JUICE_SHOP', 'FAST_FOOD', 'BAKERY', 'TRADITIONAL', 'COMBO'] &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             (!('paymentMethods' in data) || (data.paymentMethods is list && data.paymentMethods.size() <= 6 && (data.paymentMethods.size() == 0 || data.paymentMethods[0] is string))) &&
+             (!('telebirrAccount' in data) || (data.telebirrAccount is string && data.telebirrAccount.size() <= 60)) &&
+             (!('cbeAccount' in data) || (data.cbeAccount is string && data.cbeAccount.size() <= 60)) &&
+             data.planTier in ['STANDARD', 'PREMIUM', 'PREMIUM_PLUS'] &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'SUSPENDED'] &&
+             data.menuPublished is bool &&
+             data.qrVersion is int && data.qrVersion >= 1 && data.qrVersion <= 10000 &&
+             data.menuViewsCount is int && data.menuViewsCount >= 0 &&
+             data.qrScansCount is int && data.qrScansCount >= 0 &&
+             (!('primaryBrandColor' in data) || (data.primaryBrandColor is string && data.primaryBrandColor.size() >= 4 && data.primaryBrandColor.size() <= 12)) &&
+             data.branchCount is int && data.branchCount >= 1 && data.branchCount <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMenuCategory(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMenuProduct(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             isValidId(data.categoryId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+             (data.priceEtb is int || data.priceEtb is float) && data.priceEtb >= 0 && data.priceEtb <= 1000000 &&
+             data.available is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+             (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 300)) &&
+             (!('dietaryTag' in data) || (data.dietaryTag is string && data.dietaryTag.size() <= 40)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBusinessBranch(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicMenu(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             isValidSlug(data.slug) &&
+             data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 80 &&
+             data.businessType in ['RESTAURANT', 'HOTEL', 'CAFE', 'JUICE_SHOP', 'FAST_FOOD', 'BAKERY', 'TRADITIONAL', 'COMBO'] &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40)) &&
+             (!('paymentMethods' in data) || (data.paymentMethods is list && data.paymentMethods.size() <= 6 && (data.paymentMethods.size() == 0 || data.paymentMethods[0] is string))) &&
+             data.published is bool &&
+             data.qrVersion is int && data.qrVersion >= 1 &&
+             data.items is list && data.items.size() <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscriptionRequest(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 80 &&
+             data.requestedPlan in ['STANDARD', 'PREMIUM', 'PREMIUM_PLUS'] &&
+             data.paymentMethod in ['TELEBIRR', 'CBE_BIRR', 'CBE_BANK', 'OTHER_ETHIOPIAN_BANK'] &&
+             data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 80 &&
+             (!('amountNote' in data) || (data.amountNote is string && data.amountNote.size() <= 80)) &&
+             data.status in ['PENDING_VERIFICATION', 'APPROVED', 'REJECTED'] &&
+             (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+             (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentVerification(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidId(data.businessId) &&
+             data.channel in ['TELEBIRR', 'CBE_BIRR', 'CBE_BANK', 'OTHER_BANK'] &&
+             data.customerReference is string && data.customerReference.size() >= 2 && data.customerReference.size() <= 80 &&
+             (data.amountEtb is int || data.amountEtb is float) && data.amountEtb >= 0 && data.amountEtb <= 10000000 &&
+             data.quotaDayKey is string && data.quotaDayKey.size() == 10 &&
+             data.tierUsed in ['FREE_DAILY_QUOTA', 'PAID_QUOTA'] &&
+             data.status in ['PENDING', 'VERIFIED', 'FLAGGED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             (!('businessId' in data) || (data.businessId is string && data.businessId.size() <= 128)) &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 240 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- ADMINS (Read own marker only; no client writes) ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // --- USER PROFILES ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role in ['BUSINESS_OWNER', 'CUSTOMER'] &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'preferredLanguage', 'lowBandwidthMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'preferredLanguage', 'lowBandwidthMode', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) && (
+                         isAdmin() || (
+                           request.auth.uid == userId &&
+                           incoming().userId == existing().userId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().role in ['BUSINESS_OWNER', 'CUSTOMER'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'preferredLanguage', 'lowBandwidthMode', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    // --- BUSINESSES (MULTI-TENANT ISOLATION) ---
+    match /businesses/{businessId} {
+      allow get: if isSignedIn() && isValidId(businessId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(businessId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().planTier == 'STANDARD' &&
+                       incoming().approvalStatus == 'APPROVED' &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'slug', 'businessType', 'city', 'planTier', 'approvalStatus', 'menuPublished', 'qrVersion', 'menuViewsCount', 'qrScansCount', 'branchCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'slug', 'businessType', 'description', 'city', 'address', 'phone', 'paymentMethods', 'telebirrAccount', 'cbeAccount', 'planTier', 'approvalStatus', 'menuPublished', 'qrVersion', 'menuViewsCount', 'qrScansCount', 'primaryBrandColor', 'branchCount', 'createdAt', 'updatedAt']) &&
+                       isValidBusiness(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(businessId) &&
+                       isValidBusiness(incoming()) && (
+                         isAdmin() || (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().ownerId == existing().ownerId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().approvalStatus == existing().approvalStatus &&
+                           (incoming().planTier == existing().planTier || incoming().planTier == 'STANDARD') &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'businessType', 'description', 'city', 'address', 'phone', 'paymentMethods', 'telebirrAccount', 'cbeAccount', 'planTier', 'menuPublished', 'qrVersion', 'menuViewsCount', 'qrScansCount', 'primaryBrandColor', 'branchCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(businessId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // --- CATEGORIES SUBCOLLECTION ---
+      match /categories/{categoryId} {
+        allow get: if isSignedIn() && isValidId(businessId) && isValidId(categoryId) && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(categoryId) &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().businessId == businessId &&
+                         incoming().keys().hasAll(['ownerId', 'businessId', 'name', 'sortOrder', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'businessId', 'name', 'description', 'sortOrder', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidMenuCategory(incoming()) &&
+                         get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(categoryId) &&
+                         isValidMenuCategory(incoming()) && (
+                           isAdmin() || (
+                             existing().ownerId == request.auth.uid &&
+                             incoming().ownerId == existing().ownerId &&
+                             incoming().businessId == existing().businessId &&
+                             incoming().createdAt == existing().createdAt &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sortOrder', 'active', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(businessId) && isValidId(categoryId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      // --- PRODUCTS SUBCOLLECTION ---
+      match /products/{productId} {
+        allow get: if isSignedIn() && isValidId(businessId) && isValidId(productId) && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(productId) &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().businessId == businessId &&
+                         incoming().keys().hasAll(['ownerId', 'businessId', 'categoryId', 'name', 'priceEtb', 'available', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'businessId', 'categoryId', 'name', 'description', 'priceEtb', 'available', 'sortOrder', 'imageKey', 'dietaryTag', 'createdAt', 'updatedAt']) &&
+                         isValidMenuProduct(incoming()) &&
+                         get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(productId) &&
+                         isValidMenuProduct(incoming()) && (
+                           isAdmin() || (
+                             existing().ownerId == request.auth.uid &&
+                             incoming().ownerId == existing().ownerId &&
+                             incoming().businessId == existing().businessId &&
+                             incoming().createdAt == existing().createdAt &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'name', 'description', 'priceEtb', 'available', 'sortOrder', 'imageKey', 'dietaryTag', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(businessId) && isValidId(productId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      // --- BRANCHES SUBCOLLECTION ---
+      match /branches/{branchId} {
+        allow get: if isSignedIn() && isValidId(businessId) && isValidId(branchId) && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(branchId) &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().businessId == businessId &&
+                         incoming().keys().hasAll(['ownerId', 'businessId', 'name', 'city', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'businessId', 'name', 'city', 'address', 'phone', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidBusinessBranch(incoming()) &&
+                         get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(businessId) && isValidId(branchId) &&
+                         isValidBusinessBranch(incoming()) && (
+                           isAdmin() || (
+                             existing().ownerId == request.auth.uid &&
+                             incoming().ownerId == existing().ownerId &&
+                             incoming().businessId == existing().businessId &&
+                             incoming().createdAt == existing().createdAt &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'address', 'phone', 'active', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(businessId) && isValidId(branchId) && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- PUBLIC MENUS (NON-PII PUBLISHED SNAPSHOTS) ---
+    match /public_menus/{slug} {
+      allow get: if isSignedIn() && isValidSlug(slug) && (existing().published == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.published == true || resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidSlug(slug) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().slug == slug &&
+                       incoming().keys().hasAll(['ownerId', 'businessId', 'slug', 'businessName', 'businessType', 'city', 'published', 'qrVersion', 'items', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'businessId', 'slug', 'businessName', 'businessType', 'description', 'city', 'address', 'contactPhone', 'paymentMethods', 'published', 'qrVersion', 'items', 'createdAt', 'updatedAt']) &&
+                       isValidPublicMenu(incoming()) &&
+                       get(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidSlug(slug) &&
+                       isValidPublicMenu(incoming()) && (
+                         isAdmin() || (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().ownerId == existing().ownerId &&
+                           incoming().businessId == existing().businessId &&
+                           incoming().slug == existing().slug &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'description', 'city', 'address', 'contactPhone', 'paymentMethods', 'published', 'qrVersion', 'items', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidSlug(slug) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- SUBSCRIPTION REQUESTS (MANUAL VERIFICATION QUEUE) ---
+    match /subscription_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().status == 'PENDING_VERIFICATION' &&
+                       incoming().keys().hasAll(['ownerId', 'businessId', 'businessName', 'requestedPlan', 'paymentMethod', 'transactionRef', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'businessId', 'businessName', 'requestedPlan', 'paymentMethod', 'transactionRef', 'amountNote', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       get(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid;
+
+      // Owners cannot self-approve; Admins cannot approve their own payment
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       existing().status == 'PENDING_VERIFICATION' && (
+                         (
+                           isAdmin() &&
+                           existing().ownerId != request.auth.uid &&
+                           incoming().ownerId == existing().ownerId &&
+                           incoming().businessId == existing().businessId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().status in ['APPROVED', 'REJECTED'] &&
+                           incoming().reviewedByUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'reviewNotes', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // --- CUSTOMER-TO-BUSINESS PAYMENT VERIFICATIONS ---
+    match /payment_verifications/{verificationId} {
+      allow get: if isSignedIn() && isValidId(verificationId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(verificationId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'businessId', 'channel', 'customerReference', 'amountEtb', 'quotaDayKey', 'tierUsed', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'businessId', 'channel', 'customerReference', 'amountEtb', 'quotaDayKey', 'tierUsed', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidPaymentVerification(incoming()) &&
+                       get(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(verificationId) &&
+                       isValidPaymentVerification(incoming()) && (
+                         isAdmin() || (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().ownerId == existing().ownerId &&
+                           incoming().businessId == existing().businessId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(verificationId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- IMMUTABLE AUDIT LOGS ---
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().actorUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.actorUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'businessId', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+                       isValidAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}
