@@ -1,0 +1,13 @@
+{
+  "name": "amal-platform",
+  "version": "0.2.0",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @amal/api --filter @amal/web dev",
+    "build": "pnpm --filter @amal/api build && pnpm --filter @amal/web build",
+    "typecheck": "pnpm --filter @amal/api typecheck && pnpm --filter @amal/web typecheck"
+  },
+  "devDependencies": { "typescript": "^5.7.3" }
+}
