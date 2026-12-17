@@ -5,6 +5,7 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
+import nodemailer from "nodemailer";
 import pg from "pg";
 import { z } from "zod";
 
@@ -30,7 +31,7 @@ app.addHook("preHandler", async (request, reply) => {
   }
 });
 
-type AuthUser = { id: string; email: string; displayName: string; isPlatformAdmin: boolean };
+type AuthUser = { id: string; email: string; displayName: string; isPlatformAdmin: boolean; emailVerified: boolean };
 type DbClient = pg.PoolClient;
 
 function requirePool(): pg.Pool {
@@ -62,19 +63,72 @@ async function authenticate(request: FastifyRequest): Promise<AuthUser | null> {
   const token = request.cookies[cookieName];
   if (!token || !pool) return null;
   const result = await pool.query(
-    `select u.id, u.email, u.display_name, u.is_platform_admin
+    `select u.id, u.email, u.display_name, u.is_platform_admin, u.email_verified_at
      from auth_sessions s join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()
      limit 1`,
     [tokenHash(token)],
   );
   if (!result.rowCount) return null;
-  return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name, isPlatformAdmin: result.rows[0].is_platform_admin };
+  return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name, isPlatformAdmin: result.rows[0].is_platform_admin, emailVerified: Boolean(result.rows[0].email_verified_at) };
 }
+
+const mailTransport = process.env.SMTP_HOST ? nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT ?? 587),
+  secure: process.env.SMTP_SECURE === "true",
+  auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } : undefined,
+}) : null;
+
+async function sendActionEmail(to: string, subject: string, textBody: string, htmlBody: string): Promise<void> {
+  if (mailTransport) {
+    await mailTransport.sendMail({
+      from: process.env.EMAIL_FROM ?? "AMAL <no-reply@amal.et>",
+      to, subject, text: textBody, html: htmlBody,
+    });
+    return;
+  }
+  if (process.env.NODE_ENV === "production") throw new Error("SMTP email delivery is not configured");
+  app.log.info({ to, subject, textBody }, "AMAL development email (configure SMTP for delivery)");
+}
+
+async function createActionToken(client: DbClient, userId: string, purpose: "email_verification" | "password_reset", minutes: number): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await client.query(
+    "insert into email_action_tokens(user_id,purpose,token_hash,expires_at) values($1,$2,$3,now()+($4::text || ' minutes')::interval)",
+    [userId, purpose, tokenHash(token), minutes],
+  );
+  return token;
+}
+
+async function deliverVerificationEmail(user: { email: string; displayName: string }, token: string): Promise<void> {
+  const url = `${webOrigin}/verify-email?token=${encodeURIComponent(token)}`;
+  await sendActionEmail(
+    user.email,
+    "Verify your AMAL email address",
+    `Hello ${user.displayName}, verify your AMAL account by opening: ${url}`,
+    `<p>Hello ${user.displayName},</p><p>Verify your AMAL account:</p><p><a href="${url}">Verify email address</a></p><p>This link expires in 30 minutes.</p>`,
+  );
+}
+
+async function deliverPasswordResetEmail(user: { email: string; displayName: string }, token: string): Promise<void> {
+  const url = `${webOrigin}/reset-password?token=${encodeURIComponent(token)}`;
+  await sendActionEmail(
+    user.email,
+    "Reset your AMAL password",
+    `Hello ${user.displayName}, reset your AMAL password by opening: ${url}`,
+    `<p>Hello ${user.displayName},</p><p>Reset your AMAL password:</p><p><a href="${url}">Reset password</a></p><p>This link expires in 20 minutes. If you did not request this, ignore this email.</p>`,
+  );
+}
+
 async function requireUser(request: FastifyRequest, reply: FastifyReply): Promise<AuthUser | null> {
   const user = await authenticate(request);
   if (!user) {
     reply.code(401).send({ error: "Please sign in to continue" });
+    return null;
+  }
+  if (!user.emailVerified) {
+    reply.code(403).send({ error: "Verify your email address before using the business workspace" });
     return null;
   }
   return user;
