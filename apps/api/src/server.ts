@@ -224,7 +224,7 @@ app.get("/v1/owner/businesses", async (request, reply) => {
   try {
     return await withUser(user.id, async client => {
       const result = await client.query(
-        `select b.id,b.name,b.slug,b.status,b.currency,b.description,b.phone,b.address,m.role
+        `select b.id,b.name,b.slug,b.status,b.currency,b.description,b.phone,b.address,b.logo_url,b.cover_url,m.role
          from businesses b join business_memberships m on m.business_id=b.id
          where m.user_id=$1 order by b.created_at desc`,
         [user.id],
@@ -238,7 +238,10 @@ app.get("/v1/owner/businesses", async (request, reply) => {
 });
 
 
+const safeImageUrl = z.string().url().max(2048).refine(value => /^https?:\\/\\//i.test(value), "Image URL must use HTTP or HTTPS");
 const businessUpdateSchema = z.object({
+  logoUrl: safeImageUrl.nullable().optional(),
+  coverUrl: safeImageUrl.nullable().optional(),
   name: z.string().trim().min(2).max(160).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   phone: z.string().trim().max(40).nullable().optional(),
@@ -253,7 +256,7 @@ app.patch("/v1/owner/businesses/:businessId", async (request, reply) => {
   try {
     const business = await withUser(user.id, async client => {
       if (!(await membership(client, user.id, params.data.businessId, ["owner", "manager"]))) throw new Error("FORBIDDEN");
-      const columns = { name: "name", description: "description", phone: "phone", address: "address" } as const;
+      const columns = { name: "name", description: "description", phone: "phone", address: "address", logoUrl: "logo_url", coverUrl: "cover_url" } as const;
       const values: unknown[] = [params.data.businessId];
       const updates: string[] = [];
       for (const key of Object.keys(body.data) as (keyof typeof columns)[]) {
@@ -262,7 +265,7 @@ app.patch("/v1/owner/businesses/:businessId", async (request, reply) => {
       }
       updates.push("updated_at=now()");
       const result = await client.query(
-        "update businesses set " + updates.join(",") + " where id=$1 returning id,name,slug,status,currency,description,phone,address",
+        "update businesses set " + updates.join(",") + " where id=$1 returning id,name,slug,status,currency,description,phone,address,logo_url,cover_url",
         values,
       );
       if (!result.rows.length) throw new Error("NOT_FOUND");
@@ -307,7 +310,7 @@ const productSchema = z.object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(1000).optional(),
   priceMinor: z.number().int().min(0).max(2_000_000_000),
-  imageUrl: z.string().url().max(2048).optional(),
+  imageUrl: safeImageUrl.optional(),
 });
 app.post("/v1/owner/businesses/:businessId/products", async (request, reply) => {
   const user = await requireUser(request, reply);
@@ -367,7 +370,7 @@ const productUpdateSchema = z.object({
   name: z.string().trim().min(1).max(160).optional(),
   description: z.string().trim().max(1000).nullable().optional(),
   priceMinor: z.number().int().min(0).max(2_000_000_000).optional(),
-  imageUrl: z.string().url().max(2048).nullable().optional(),
+  imageUrl: safeImageUrl.nullable().optional(),
   isAvailable: z.boolean().optional(),
 });
 app.patch("/v1/owner/businesses/:businessId/products/:productId", async (request, reply) => {
