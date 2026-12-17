@@ -100,7 +100,7 @@ async function membership(client: DbClient, userId: string, businessId: string, 
     "select 1 from business_memberships where user_id=$1 and business_id=$2 and role = any($3::text[]) limit 1",
     [userId, businessId, roles],
   );
-  return result.rowCount > 0;
+  return result.rows.length > 0;
 }
 function safeError(error: unknown): string {
   if (error instanceof Error && error.message === "DATABASE_URL is not configured") return error.message;
@@ -407,7 +407,7 @@ app.get("/v1/public/menus/:slug", async (request, reply) => {
 
 app.setErrorHandler((error, request, reply) => {
   request.log.error(error);
-  if (error.validation) return reply.code(400).send({ error: "Invalid request" });
+  if (typeof error === "object" && error !== null && "validation" in error && error.validation) return reply.code(400).send({ error: "Invalid request" });
   return reply.code(500).send({ error: "Internal server error" });
 });
 app.addHook("onClose", async () => { await pool?.end(); });
