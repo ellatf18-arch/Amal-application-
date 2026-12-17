@@ -7,6 +7,20 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: amal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d amal"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -14,5 +28,30 @@ jobs:
         with:
           node-version: 20
       - run: pnpm install --no-frozen-lockfile
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply database schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0001_initial_schema.sql
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "CREATE ROLE amal_app LOGIN PASSWORD 'amal_test_password' NOSUPERUSER NOBYPASSRLS;"
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0002_runtime_grants.sql
       - run: pnpm typecheck
       - run: pnpm build
+      - name: Start API for integration tests
+        env:
+          DATABASE_URL: postgresql://amal_app:amal_test_password@127.0.0.1:5432/amal
+          API_PORT: 4000
+          WEB_ORIGIN: http://localhost:3000
+          COOKIE_SECURE: "false"
+        run: |
+          node apps/api/dist/server.js > /tmp/amal-api.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/health; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/amal-api.log
+          exit 1
+      - name: Test authentication and tenant isolation
+        run: pnpm test
