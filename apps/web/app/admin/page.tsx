@@ -21,10 +21,9 @@ export default function AdminPage() {
   const [message, setMessage] = useState("");
 
   const api = useCallback(async (path: string, init: RequestInit = {}) => {
-    const response = await fetch(API + path, {
-      ...init, credentials: "include",
-      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
-    });
+    const headers = new Headers(init.headers);
+    if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    const response = await fetch(API + path, { ...init, credentials: "include", headers });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error ?? "Request failed");
     return data;
