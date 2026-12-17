@@ -15,7 +15,7 @@ const pool = process.env.DATABASE_URL
 const port = Number(process.env.API_PORT ?? 4000);
 const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
 const cookieName = "amal_session";
-const cookieSecure = process.env.COOKIE_SECURE === "true";
+const cookieSecure = process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true";
 const sessionDays = 14;
 
 await app.register(cookie);
