@@ -363,6 +363,92 @@ app.patch("/v1/owner/businesses/:businessId/products/:productId", async (request
   }
 });
 
+
+const categoryUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  isVisible: z.boolean().optional(),
+});
+app.patch("/v1/owner/businesses/:businessId/categories/:categoryId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid(), categoryId: z.string().uuid() }).safeParse(request.params);
+  const body = categoryUpdateSchema.safeParse(request.body);
+  if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "Invalid category update" });
+  try {
+    const category = await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const columns = { name: "name", description: "description", isVisible: "is_visible" } as const;
+      const values: unknown[] = [params.data.businessId, params.data.categoryId];
+      const updates: string[] = [];
+      for (const key of Object.keys(body.data) as (keyof typeof columns)[]) {
+        values.push(body.data[key]);
+        updates.push(columns[key] + "=$" + values.length);
+      }
+      updates.push("updated_at=now()");
+      const result = await client.query(
+        "update menu_categories set " + updates.join(",") + " where business_id=$1 and id=$2 returning id,name,description,sort_order,is_visible",
+        values,
+      );
+      if (!result.rows.length) throw new Error("NOT_FOUND");
+      return result.rows[0];
+    });
+    return { category };
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Category not found" });
+    if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "This category name already exists" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to update category" });
+  }
+});
+
+app.delete("/v1/owner/businesses/:businessId/categories/:categoryId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid(), categoryId: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "Invalid category" });
+  try {
+    await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const result = await client.query(
+        "delete from menu_categories where business_id=$1 and id=$2 returning id",
+        [params.data.businessId, params.data.categoryId],
+      );
+      if (!result.rows.length) throw new Error("NOT_FOUND");
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Category not found" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to delete category" });
+  }
+});
+
+app.delete("/v1/owner/businesses/:businessId/products/:productId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid(), productId: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "Invalid product" });
+  try {
+    await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const result = await client.query(
+        "delete from menu_products where business_id=$1 and id=$2 returning id",
+        [params.data.businessId, params.data.productId],
+      );
+      if (!result.rows.length) throw new Error("NOT_FOUND");
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Product not found" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to delete product" });
+  }
+});
+
 const slugParams = z.object({ slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) });
 app.get("/v1/public/menus/:slug", async (request, reply) => {
   const parsed = slugParams.safeParse(request.params);
