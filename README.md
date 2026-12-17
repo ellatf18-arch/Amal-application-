@@ -9,14 +9,14 @@ AMAL (أمل — Hope) is a multi-tenant digital platform for food and hospitali
 - GitHub Actions CI for TypeScript checks, production builds, PostgreSQL-backed email authentication, password recovery, business approval and tenant-isolation tests.
 
 ## Local setup
-Requirements: Node.js 20.11+, pnpm 10+, PostgreSQL 15+.
+Requirements: Node.js 20.11+, pnpm 10+, and Neon PostgreSQL (or PostgreSQL 15+ for local development and CI).
 
-1. Copy `.env.example` to `.env` and configure `DATABASE_URL`.
+1. Copy `.env.example` to `.env`. For a deployed API, set `DATABASE_URL` to the pooled Neon connection string (hostname contains `-pooler`) with `sslmode=require`. Use a separate direct connection for migrations.
 2. Run `pnpm install`.
 3. Apply `database/migrations/0001_initial_schema.sql` using a migration/owner database role.
 4. Create a separate restricted runtime role, for example `amal_app`, with no `BYPASSRLS` and no table ownership; apply `database/migrations/0002_runtime_grants.sql` after creating that role.
 5. Apply `database/migrations/0003_platform_admin.sql`, `0004_email_auth_tokens.sql`, and `0005_google_signin.sql` as the schema owner.
-6. Set `DATABASE_URL` to the restricted runtime role's connection string.
+6. Set `DATABASE_URL` to the restricted runtime role's pooled Neon connection string. Never use the database-owner connection string as the API runtime credential.
 7. Configure the SMTP values in `.env` for real verification and password recovery email delivery. Without SMTP, development mode writes the message link to the API log; production requires SMTP.
 8. To enable Google sign-in, create a Google OAuth Web client and set the same client ID in `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
 9. Run `pnpm dev`.
@@ -24,6 +24,14 @@ Requirements: Node.js 20.11+, pnpm 10+, PostgreSQL 15+.
 Run `pnpm typecheck` and `pnpm build` for validation. The integration suite (`pnpm test`) expects a migrated PostgreSQL database, the restricted runtime role, and a running API.
 
 The web application runs on port 3000 and the API on port 4000. Configure `API_INTERNAL_URL` for server-side web requests.
+
+## Neon deployment notes
+
+- Neon PostgreSQL is the authoritative database provider for AMAL. The application uses the standard PostgreSQL `pg` driver.
+- Use a dedicated project and branch for the AMAL MVP; do not reuse old validation branches containing the previous broader AMAL schema.
+- Apply migrations with a direct owner connection, then run the API with the restricted `amal_app` role through Neon's pooled endpoint.
+- Include `sslmode=require` in the connection string and store credentials only in the hosting provider's secret manager.
+- Review region, compute limits, autosuspend, storage, history retention and plan pricing before selecting a production project.
 
 ## Security notes
 - Passwords are hashed with bcrypt; raw passwords are never stored.
