@@ -1,8 +1,23 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Script from "next/script";
 import { ArrowLeft, LockKeyhole, Mail, UserRound } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(config: { client_id: string; callback: (response: { credential?: string }) => void }): void;
+          renderButton(element: HTMLElement, options: { theme?: string; size?: string; width?: number; text?: string }): void;
+        };
+      };
+    };
+  }
+}
+
 
 export default function AccountPage() {
   const [mode, setMode] = useState<"login" | "register">("register");
@@ -13,6 +28,36 @@ export default function AccountPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [resending, setResending] = useState(false);
+  const [googleReady, setGoogleReady] = useState(false);
+  const googleButton = useRef<HTMLDivElement>(null);
+
+
+  const signInWithGoogle = useCallback(async (credential: string) => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(API + "/v1/auth/google", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: credential }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Google sign-in failed");
+      window.location.assign("/dashboard");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Google sign-in failed");
+    } finally { setBusy(false); }
+  }, []);
+
+  useEffect(() => {
+    if (!googleReady || !GOOGLE_CLIENT_ID || !window.google || !googleButton.current) return;
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: response => { if (response.credential) void signInWithGoogle(response.credential); },
+    });
+    window.google.accounts.id.renderButton(googleButton.current, {
+      theme: "outline", size: "large", width: 320, text: "continue_with",
+    });
+  }, [googleReady, signInWithGoogle]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,6 +121,7 @@ export default function AccountPage() {
         <button className="account-submit" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}</button>
       </form>
       {mode === "login" && <a className="forgot-link" href="/forgot-password">Forgot your password?</a>}
+      {GOOGLE_CLIENT_ID && <div className="google-signin-wrap"><div className="account-divider"><span>OR CONTINUE WITH</span></div><div ref={googleButton} className="google-signin-button"/><Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onLoad={() => setGoogleReady(true)} onError={() => setError("Google sign-in could not load. Check your connection.")}/></div>}
       <p className="account-legal">Verify your email address to protect your account and unlock your business workspace.</p>
     </section>
   </main>;
