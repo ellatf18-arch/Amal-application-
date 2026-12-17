@@ -238,7 +238,7 @@ app.get("/v1/owner/businesses", async (request, reply) => {
 });
 
 
-const safeImageUrl = z.string().url().max(2048).refine(value => /^https?:\\/\\//i.test(value), "Image URL must use HTTP or HTTPS");
+const safeImageUrl = z.string().url().max(2048).refine(value => /^https?:\/\//i.test(value), "Image URL must use HTTP or HTTPS");
 const businessUpdateSchema = z.object({
   logoUrl: safeImageUrl.nullable().optional(),
   coverUrl: safeImageUrl.nullable().optional(),
