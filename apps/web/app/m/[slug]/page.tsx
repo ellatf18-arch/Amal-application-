@@ -8,14 +8,10 @@ type MenuResponse = { business: { name: string; description: string | null; logo
 
 async function getMenu(slug: string): Promise<MenuResponse | null> {
   const base = process.env.API_INTERNAL_URL ?? "http://localhost:4000";
-  try {
-    const response = await fetch(`${base}/v1/public/menus/${encodeURIComponent(slug)}`, { cache: "no-store" });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Menu service unavailable");
-    return await response.json() as MenuResponse;
-  } catch {
-    return null;
-  }
+  const response = await fetch(`${base}/v1/public/menus/${encodeURIComponent(slug)}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Menu service unavailable");
+  return await response.json() as MenuResponse;
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
