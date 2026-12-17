@@ -43,7 +43,6 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0003_platform_admin.sql
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0004_email_auth_tokens.sql
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0005_google_signin.sql
-          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0005_google_signin.sql
       - name: Seed isolated CI platform administrator
         env:
           PGPASSWORD: postgres
