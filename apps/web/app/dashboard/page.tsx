@@ -4,7 +4,7 @@ import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Pencil, Pl
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 type User = { id: string; email: string; displayName: string };
-type Business = { id: string; name: string; slug: string; status: string; currency: string; role: string };
+type Business = { id: string; name: string; slug: string; status: string; currency: string; role: string; description?: string | null; phone?: string | null; address?: string | null };
 type Category = { id: string; name: string; description: string | null; is_visible: boolean };
 type Product = { id: string; category_id: string; name: string; description: string | null; price_minor: number; image_url: string | null; is_available: boolean };
 type MenuData = { categories: Category[]; products: Product[] };
@@ -22,6 +22,10 @@ export default function DashboardPage() {
   const [selected, setSelected] = useState("");
   const [menu, setMenu] = useState<MenuData>({ categories: [], products: [] });
   const [businessName, setBusinessName] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profileDescription, setProfileDescription] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
   const [slug, setSlug] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [productName, setProductName] = useState("");
@@ -60,6 +64,15 @@ export default function DashboardPage() {
 
   useEffect(() => { if (selected) loadMenu(selected).catch(e=>setError(e.message)); }, [selected, loadMenu]);
 
+  useEffect(() => {
+    const business = businesses.find(item => item.id === selected);
+    if (!business) return;
+    setProfileName(business.name);
+    setProfileDescription(business.description ?? "");
+    setProfilePhone(business.phone ?? "");
+    setProfileAddress(business.address ?? "");
+  }, [selected, businesses]);
+
   async function createBusiness(event: React.FormEvent) {
     event.preventDefault(); setError(""); setMessage("");
     try {
@@ -67,6 +80,23 @@ export default function DashboardPage() {
       setBusinesses(old => [result.business, ...old]); setSelected(result.business.id);
       setBusinessName(""); setSlug(""); setMessage("Business registered. It is pending platform approval before its public menu can be published.");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to register business"); }
+  }
+
+
+  async function saveBusinessProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selected) return;
+    setError(""); setMessage("");
+    try {
+      const result = await api(`/v1/owner/businesses/${selected}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: profileName, description: profileDescription || null,
+          phone: profilePhone || null, address: profileAddress || null,
+        }),
+      });
+      setBusinesses(old => old.map(item => item.id === selected ? { ...item, ...result.business } : item));
+      setMessage("Business profile saved.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save business profile"); }
   }
 
   async function addCategory(event: React.FormEvent) {
@@ -160,6 +190,17 @@ export default function DashboardPage() {
       <section className="dashboard-panel">
         <div className="panel-heading"><div><span className="panel-kicker">01 / BUSINESS PROFILE</span><h2>Your businesses</h2></div><span className="panel-count">{businesses.length} registered</span></div>
         {businesses.length > 0 && <div className="business-select-row"><label htmlFor="business-select">Selected business</label><select id="business-select" value={selected} onChange={e=>setSelected(e.target.value)}>{businesses.map(b=><option key={b.id} value={b.id}>{b.name} · {b.status}</option>)}</select></div>}
+
+        {selected && <form className="business-create-form profile-edit-form" onSubmit={saveBusinessProfile}>
+          <h3><Store size={17}/> Edit selected business profile</h3>
+          <div className="form-grid">
+            <label>Business name<input required minLength={2} maxLength={160} value={profileName} onChange={e=>setProfileName(e.target.value)}/></label>
+            <label>Phone number<input maxLength={40} value={profilePhone} onChange={e=>setProfilePhone(e.target.value)} placeholder="+251…"/></label>
+            <label>Address<input maxLength={300} value={profileAddress} onChange={e=>setProfileAddress(e.target.value)} placeholder="Jimma, Ethiopia"/></label>
+            <label>Short description<input maxLength={2000} value={profileDescription} onChange={e=>setProfileDescription(e.target.value)} placeholder="Tell customers about your business"/></label>
+          </div>
+          <button className="dark-action">Save business profile</button>
+        </form>}
         <form className="business-create-form" onSubmit={createBusiness}><h3><CirclePlus size={17}/> Register a business</h3><div className="form-grid"><label>Business name<input required minLength={2} maxLength={160} value={businessName} onChange={e=>{setBusinessName(e.target.value);setSlug(e.target.value.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""));}} placeholder="e.g. Buna House"/></label><label>Menu address<input required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug} onChange={e=>setSlug(e.target.value.toLowerCase())} placeholder="buna-house"/><small>amal.et/m/{slug || "your-business"}</small></label></div><button className="dark-action"><Plus size={16}/> Register business</button></form>
       </section>
       {selected && <section className="dashboard-panel">
