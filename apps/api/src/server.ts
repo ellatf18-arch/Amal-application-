@@ -62,10 +62,10 @@ async function authenticate(request: FastifyRequest): Promise<AuthUser | null> {
   const token = request.cookies[cookieName];
   if (!token || !pool) return null;
   const result = await pool.query(
-    \`select u.id, u.email, u.display_name
+    `select u.id, u.email, u.display_name
      from auth_sessions s join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()
-     limit 1\`,
+     limit 1`,
     [tokenHash(token)],
   );
   if (!result.rowCount) return null;
@@ -199,9 +199,9 @@ app.post("/v1/owner/businesses", async (request, reply) => {
   try {
     const business = await withUser(user.id, async client => {
       const created = await client.query(
-        \`insert into businesses(name,slug,description,phone,address,created_by)
+        `insert into businesses(name,slug,description,phone,address,created_by)
          values($1,$2,$3,$4,$5,$6)
-         returning id,name,slug,status,currency\`,
+         returning id,name,slug,status,currency`,
         [parsed.data.name, parsed.data.slug, parsed.data.description ?? null, parsed.data.phone ?? null, parsed.data.address ?? null, user.id],
       );
       await client.query(
@@ -224,9 +224,9 @@ app.get("/v1/owner/businesses", async (request, reply) => {
   try {
     return await withUser(user.id, async client => {
       const result = await client.query(
-        \`select b.id,b.name,b.slug,b.status,b.currency,m.role
+        `select b.id,b.name,b.slug,b.status,b.currency,m.role
          from businesses b join business_memberships m on m.business_id=b.id
-         where m.user_id=$1 order by b.created_at desc\`,
+         where m.user_id=$1 order by b.created_at desc`,
         [user.id],
       );
       return { businesses: result.rows };
@@ -279,9 +279,9 @@ app.post("/v1/owner/businesses/:businessId/products", async (request, reply) => 
     const product = await withUser(user.id, async client => {
       if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
       const result = await client.query(
-        \`insert into menu_products(business_id,category_id,name,description,price_minor,image_url)
+        `insert into menu_products(business_id,category_id,name,description,price_minor,image_url)
          values($1,$2,$3,$4,$5,$6)
-         returning id,category_id,name,description,price_minor,image_url,is_available\`,
+         returning id,category_id,name,description,price_minor,image_url,is_available`,
         [params.data.businessId, body.data.categoryId, body.data.name, body.data.description ?? null, body.data.priceMinor, body.data.imageUrl ?? null],
       );
       return result.rows[0];
@@ -376,13 +376,13 @@ app.get("/v1/public/menus/:slug", async (request, reply) => {
     if (!businessResult.rowCount) return reply.code(404).send({ error: "Menu not found" });
     const business = businessResult.rows[0];
     const menuResult = await db.query(
-      \`select c.id as category_id,c.name as category_name,c.sort_order as category_sort,
+      `select c.id as category_id,c.name as category_name,c.sort_order as category_sort,
               p.id as product_id,p.name as product_name,p.description as product_description,
               p.price_minor,p.image_url,p.is_available,p.sort_order as product_sort
        from menu_categories c
        left join menu_products p on p.category_id=c.id and p.business_id=c.business_id
        where c.business_id=$1 and c.is_visible=true
-       order by c.sort_order,c.name,p.sort_order,p.name\`,
+       order by c.sort_order,c.name,p.sort_order,p.name`,
       [business.id],
     );
     const categories = new Map<string, { id: string; name: string; products: unknown[] }>();
