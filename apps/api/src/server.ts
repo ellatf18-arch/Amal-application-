@@ -295,6 +295,74 @@ app.post("/v1/owner/businesses/:businessId/products", async (request, reply) => 
   }
 });
 
+
+app.get("/v1/owner/businesses/:businessId/menu", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: "Invalid business" });
+  try {
+    return await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId, ["owner","manager","editor","viewer"]))) {
+        throw new Error("FORBIDDEN");
+      }
+      const categories = await client.query(
+        "select id,name,description,sort_order,is_visible from menu_categories where business_id=$1 order by sort_order,name",
+        [params.data.businessId],
+      );
+      const products = await client.query(
+        "select id,category_id,name,description,price_minor,image_url,is_available,sort_order from menu_products where business_id=$1 order by sort_order,name",
+        [params.data.businessId],
+      );
+      return { categories: categories.rows, products: products.rows };
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have access to this business" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to load menu editor" });
+  }
+});
+
+const productUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  priceMinor: z.number().int().min(0).max(2_000_000_000).optional(),
+  imageUrl: z.string().url().max(2048).nullable().optional(),
+  isAvailable: z.boolean().optional(),
+});
+app.patch("/v1/owner/businesses/:businessId/products/:productId", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid(), productId: z.string().uuid() }).safeParse(request.params);
+  const body = productUpdateSchema.safeParse(request.body);
+  if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "Invalid product update" });
+  try {
+    const product = await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const fields: string[] = [];
+      const values: unknown[] = [params.data.businessId, params.data.productId];
+      const map = { name: "name", description: "description", priceMinor: "price_minor", imageUrl: "image_url", isAvailable: "is_available" } as const;
+      for (const key of Object.keys(body.data) as (keyof typeof map)[]) {
+        values.push(body.data[key]);
+        fields.push(map[key] + "=$" + values.length);
+      }
+      fields.push("updated_at=now()");
+      const result = await client.query(
+        "update menu_products set " + fields.join(",") + " where business_id=$1 and id=$2 returning id,category_id,name,description,price_minor,image_url,is_available",
+        values,
+      );
+      if (!result.rowCount) throw new Error("NOT_FOUND");
+      return result.rows[0];
+    });
+    return { product };
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if (error instanceof Error && error.message === "NOT_FOUND") return reply.code(404).send({ error: "Product not found" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to update product" });
+  }
+});
+
 const slugParams = z.object({ slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) });
 app.get("/v1/public/menus/:slug", async (request, reply) => {
   const parsed = slugParams.safeParse(request.params);
