@@ -91,7 +91,7 @@ alter table menu_products enable row level security;
 alter table menu_products force row level security;
 
 create policy businesses_read_public_or_member on businesses for select using (
-  status='active' or exists (
+  status='active' or created_by=nullif(current_setting('app.user_id',true),'')::uuid or exists (
     select 1 from business_memberships m where m.business_id=businesses.id
       and m.user_id=nullif(current_setting('app.user_id',true),'')::uuid
   )
