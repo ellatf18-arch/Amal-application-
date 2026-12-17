@@ -190,9 +190,18 @@ app.post("/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "15 m
       [parsed.data.email, passwordHash, parsed.data.displayName],
     );
     const user = inserted.rows[0];
+    const verificationToken = await createActionToken(client, user.id, "email_verification", 30);
     await issueSession(client, user.id, reply);
     await client.query("commit");
-    return reply.code(201).send({ user: { id: user.id, email: user.email, displayName: user.display_name } });
+    let emailSent = true;
+    try { await deliverVerificationEmail({ email: user.email, displayName: user.display_name }, verificationToken); }
+    catch (mailError) { emailSent = false; request.log.error(mailError); }
+    return reply.code(201).send({
+      user: { id: user.id, email: user.email, displayName: user.display_name, emailVerified: false },
+      verificationRequired: true,
+      emailSent,
+      ...(process.env.NODE_ENV === "test" ? { verificationToken } : {}),
+    });
   } catch (error) {
     await client.query("rollback");
     if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "An account with this email already exists" });
