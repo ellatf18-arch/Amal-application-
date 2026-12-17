@@ -44,10 +44,11 @@ test("authentication and tenant isolation", async () => {
 
   const profileUpdate = await call(`/v1/owner/businesses/${businessAId}`, {
     method: "PATCH", cookie: firstCookie,
-    body: { name: "Test Cafe A Updated", description: "Independent test cafe", phone: "+251911000000", address: "Jimma" },
+    body: { name: "Test Cafe A Updated", description: "Independent test cafe", phone: "+251911000000", address: "Jimma", logoUrl: "https://cdn.example.test/logo.png", coverUrl: "https://cdn.example.test/cover.jpg" },
   });
   assert.equal(profileUpdate.response.status, 200, JSON.stringify(profileUpdate.data));
   assert.equal(profileUpdate.data.business.name, "Test Cafe A Updated");
+  assert.equal(profileUpdate.data.business.logo_url, "https://cdn.example.test/logo.png");
 
   const categoryA = await call(`/v1/owner/businesses/${businessAId}/categories`, {
     method: "POST", cookie: firstCookie, body: { name: "Coffee" },
@@ -75,7 +76,7 @@ test("authentication and tenant isolation", async () => {
 
   const productA = await call(`/v1/owner/businesses/${businessAId}/products`, {
     method: "POST", cookie: firstCookie,
-    body: { categoryId: categoryA.data.category.id, name: "Macchiato", priceMinor: 6500 },
+    body: { categoryId: categoryA.data.category.id, name: "Macchiato", priceMinor: 6500, imageUrl: "https://cdn.example.test/macchiato.jpg" },
   });
   assert.equal(productA.response.status, 201, JSON.stringify(productA.data));
 
@@ -86,7 +87,7 @@ test("authentication and tenant isolation", async () => {
 
 
   const productPatch = await call(`/v1/owner/businesses/${businessAId}/products/${productA.data.product.id}`, {
-    method: "PATCH", cookie: firstCookie, body: { name: "Large Macchiato", priceMinor: 8500 },
+    method: "PATCH", cookie: firstCookie, body: { name: "Large Macchiato", priceMinor: 8500, imageUrl: "https://cdn.example.test/macchiato-large.jpg" },
   });
   assert.equal(productPatch.response.status, 200);
   assert.equal(productPatch.data.product.name, "Large Macchiato");
@@ -132,6 +133,21 @@ test("authentication and tenant isolation", async () => {
   assert.ok(login.setCookie?.includes("HttpOnly"));
 
 
+  const adminCookie = process.env.TEST_ADMIN_COOKIE;
+  assert.ok(adminCookie, "CI must provide a seeded platform-admin session");
+  const pendingQueue = await call("/v1/platform/businesses?status=pending", { cookie: adminCookie });
+  assert.equal(pendingQueue.response.status, 200, JSON.stringify(pendingQueue.data));
+  assert.ok(pendingQueue.data.businesses.some(b => b.id === businessAId));
+  const approval = await call(`/v1/platform/businesses/${businessAId}/status`, {
+    method: "PATCH", cookie: adminCookie, body: { status: "active" },
+  });
+  assert.equal(approval.response.status, 200, JSON.stringify(approval.data));
+  assert.equal(approval.data.business.status, "active");
+  const publishedMenu = await call(`/v1/public/menus/test-cafe-a-${suffix}`);
+  assert.equal(publishedMenu.response.status, 200, JSON.stringify(publishedMenu.data));
+  assert.equal(publishedMenu.data.business.logoUrl, "https://cdn.example.test/logo.png");
+  assert.equal(publishedMenu.data.categories[0].products[0].imageUrl, "https://cdn.example.test/macchiato-large.jpg");
+
   const productDelete = await call(`/v1/owner/businesses/${businessAId}/products/${productA.data.product.id}`, {
     method: "DELETE", cookie: firstCookie,
   });
@@ -146,18 +162,6 @@ test("authentication and tenant isolation", async () => {
   assert.equal(unauthenticated.response.status, 401);
 
 
-  const adminCookie = process.env.TEST_ADMIN_COOKIE;
-  assert.ok(adminCookie, "CI must provide a seeded platform-admin session");
-  const pendingQueue = await call("/v1/platform/businesses?status=pending", { cookie: adminCookie });
-  assert.equal(pendingQueue.response.status, 200, JSON.stringify(pendingQueue.data));
-  assert.ok(pendingQueue.data.businesses.some(b => b.id === businessAId));
-  const approval = await call(`/v1/platform/businesses/${businessAId}/status`, {
-    method: "PATCH", cookie: adminCookie, body: { status: "active" },
-  });
-  assert.equal(approval.response.status, 200, JSON.stringify(approval.data));
-  assert.equal(approval.data.business.status, "active");
-  const publishedMenu = await call(`/v1/public/menus/test-cafe-a-${suffix}`);
-  assert.equal(publishedMenu.response.status, 200, JSON.stringify(publishedMenu.data));
 
   const logout = await call("/v1/auth/logout", { method: "POST", cookie: firstCookie, body: {} });
   assert.equal(logout.response.status, 200);
