@@ -15,10 +15,11 @@ Requirements: Node.js 20.11+, pnpm 10+, PostgreSQL 15+.
 2. Run `pnpm install`.
 3. Apply `database/migrations/0001_initial_schema.sql` using a migration/owner database role.
 4. Create a separate restricted runtime role, for example `amal_app`, with no `BYPASSRLS` and no table ownership; apply `database/migrations/0002_runtime_grants.sql` after creating that role.
-5. Apply `database/migrations/0003_platform_admin.sql` and `0004_email_auth_tokens.sql` as the schema owner.
+5. Apply `database/migrations/0003_platform_admin.sql` `0004_email_auth_tokens.sql`, and `0005_google_signin.sql` as the schema owner.
 6. Set `DATABASE_URL` to the restricted runtime role's connection string.
 7. Configure the SMTP values in `.env` for real verification and password recovery email delivery. Without SMTP, development mode writes the message link to the API log; production requires SMTP.
-8. Run `pnpm dev`.
+8. To enable Google sign-in, create a Google OAuth Web client and set the same client ID in `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
+9. Run `pnpm dev`.
 
 Run `pnpm typecheck` and `pnpm build` for validation. The integration suite (`pnpm test`) expects a migrated PostgreSQL database, the restricted runtime role, and a running API.
 
