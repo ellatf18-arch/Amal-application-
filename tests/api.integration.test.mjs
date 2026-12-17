@@ -25,6 +25,11 @@ function cookiePair(setCookie) {
 }
 
 test("authentication and tenant isolation", async () => {
+  const googleNotConfigured = await call("/v1/auth/google", {
+    method: "POST", body: { idToken: "x".repeat(120) },
+  });
+  assert.equal(googleNotConfigured.response.status, 503);
+
   const first = await call("/v1/auth/register", {
     method: "POST",
     body: { displayName: "AMAL Test Owner A", email: `owner-a-${suffix}@example.test`, password },
