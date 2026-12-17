@@ -6,6 +6,7 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
 import nodemailer from "nodemailer";
+import { OAuth2Client } from "google-auth-library";
 import pg from "pg";
 import { z } from "zod";
 
@@ -72,6 +73,8 @@ async function authenticate(request: FastifyRequest): Promise<AuthUser | null> {
   if (!result.rowCount) return null;
   return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name, isPlatformAdmin: result.rows[0].is_platform_admin, emailVerified: Boolean(result.rows[0].email_verified_at) };
 }
+
+const googleOAuthClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const mailTransport = process.env.SMTP_HOST ? nodemailer.createTransport({
   host: process.env.SMTP_HOST,
@@ -366,6 +369,70 @@ app.post("/v1/auth/reset-password", { config: { rateLimit: { max: 5, timeWindow:
     await client.query("rollback");
     request.log.error(error);
     return reply.code(503).send({ error: "Unable to reset password" });
+  } finally { client.release(); }
+});
+
+
+app.post("/v1/auth/google", { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const body = z.object({ idToken: z.string().min(100).max(10_000) }).safeParse(request.body);
+  if (!body.success) return reply.code(400).send({ error: "Google sign-in credential is invalid" });
+  if (!process.env.GOOGLE_CLIENT_ID) return reply.code(503).send({ error: "Google sign-in is not configured for this AMAL environment" });
+  let identity: { subject: string; email: string; name: string };
+  try {
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken: body.data.idToken,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    const payload = ticket.getPayload();
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      return reply.code(401).send({ error: "Google account email must be verified" });
+    }
+    identity = {
+      subject: payload.sub,
+      email: payload.email.trim().toLowerCase(),
+      name: payload.name?.trim().slice(0, 160) || payload.email.split("@")[0],
+    };
+  } catch {
+    return reply.code(401).send({ error: "Google sign-in credential could not be verified" });
+  }
+
+  const db = requirePool();
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const existing = await client.query(
+      "select id,email,display_name,google_subject from app_users where google_subject=$1 or email=$2 limit 1 for update",
+      [identity.subject, identity.email],
+    );
+    let user: { id: string; email: string; display_name: string };
+    if (existing.rows.length) {
+      const account = existing.rows[0];
+      if (account.email !== identity.email || (account.google_subject && account.google_subject !== identity.subject)) {
+        await client.query("rollback");
+        return reply.code(409).send({ error: "This email is already linked to a different Google identity" });
+      }
+      const updated = await client.query(
+        "update app_users set google_subject=$2,email_verified_at=coalesce(email_verified_at,now()),updated_at=now() where id=$1 returning id,email,display_name",
+        [account.id, identity.subject],
+      );
+      user = updated.rows[0];
+    } else {
+      const randomPasswordHash = await bcrypt.hash(randomBytes(48).toString("base64url"), 12);
+      const inserted = await client.query(
+        "insert into app_users(email,password_hash,display_name,email_verified_at,google_subject) values($1,$2,$3,now(),$4) returning id,email,display_name",
+        [identity.email, randomPasswordHash, identity.name, identity.subject],
+      );
+      user = inserted.rows[0];
+    }
+    await issueSession(client, user.id, reply);
+    await client.query("commit");
+    return { user: { id: user.id, email: user.email, displayName: user.display_name, emailVerified: true } };
+  } catch (error) {
+    await client.query("rollback");
+    if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "This Google account is already linked" });
+    request.log.error(error);
+    clearSessionCookie(reply);
+    return reply.code(503).send({ error: "Unable to sign in with Google" });
   } finally { client.release(); }
 });
 
