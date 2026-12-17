@@ -247,6 +247,115 @@ app.post("/v1/auth/logout", async (request, reply) => {
   return { ok: true };
 });
 
+
+app.post("/v1/auth/verify-email", { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const body = z.object({ token: z.string().min(20).max(200) }).safeParse(request.body);
+  if (!body.success) return reply.code(400).send({ error: "Verification link is invalid or expired" });
+  const db = requirePool();
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const token = await client.query(
+      "select id,user_id from email_action_tokens where token_hash=$1 and purpose='email_verification' and consumed_at is null and expires_at>now() for update",
+      [tokenHash(body.data.token)],
+    );
+    if (!token.rows.length) {
+      await client.query("rollback");
+      return reply.code(400).send({ error: "Verification link is invalid or expired" });
+    }
+    await client.query("update app_users set email_verified_at=coalesce(email_verified_at,now()),updated_at=now() where id=$1", [token.rows[0].user_id]);
+    await client.query("update email_action_tokens set consumed_at=now() where id=$1", [token.rows[0].id]);
+    await client.query("commit");
+    return { ok: true, message: "Email address verified. You can now use your AMAL workspace." };
+  } catch (error) {
+    await client.query("rollback");
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to verify email address" });
+  } finally { client.release(); }
+});
+
+app.post("/v1/auth/resend-verification", { config: { rateLimit: { max: 3, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const user = await authenticate(request);
+  if (!user) return reply.code(401).send({ error: "Sign in to request a verification email" });
+  if (user.emailVerified) return { ok: true, message: "Your email is already verified" };
+  const db = requirePool();
+  const client = await db.connect();
+  let token = "";
+  try {
+    await client.query("begin");
+    token = await createActionToken(client, user.id, "email_verification", 30);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to create verification link" });
+  } finally { client.release(); }
+  try {
+    await deliverVerificationEmail({ email: user.email, displayName: user.displayName }, token);
+    return { ok: true, message: "A new verification email has been sent", ...(process.env.NODE_ENV === "test" ? { verificationToken: token } : {}) };
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(503).send({ error: "Email delivery is unavailable. Please try again later." });
+  }
+});
+
+app.post("/v1/auth/forgot-password", { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const body = z.object({ email: z.string().email().max(320).transform(v => v.trim().toLowerCase()) }).safeParse(request.body);
+  if (!body.success) return reply.code(400).send({ error: "Enter a valid email address" });
+  const db = requirePool();
+  const found = await db.query("select id,email,display_name from app_users where email=$1 limit 1", [body.data.email]);
+  if (!found.rows.length) return { ok: true, message: "If an account exists, password reset instructions will be sent." };
+  const user = found.rows[0];
+  const client = await db.connect();
+  let token = "";
+  try {
+    await client.query("begin");
+    token = await createActionToken(client, user.id, "password_reset", 20);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to request password reset" });
+  } finally { client.release(); }
+  try {
+    await deliverPasswordResetEmail({ email: user.email, displayName: user.display_name }, token);
+    return { ok: true, message: "If an account exists, password reset instructions will be sent.", ...(process.env.NODE_ENV === "test" ? { resetToken: token } : {}) };
+  } catch (error) {
+    request.log.error(error);
+    return { ok: true, message: "If an account exists, password reset instructions will be sent." };
+  }
+});
+
+app.post("/v1/auth/reset-password", { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const body = z.object({ token: z.string().min(20).max(200), password: z.string().min(10).max(72) }).safeParse(request.body);
+  if (!body.success) return reply.code(400).send({ error: "Reset link or password is invalid" });
+  const db = requirePool();
+  const passwordHash = await bcrypt.hash(body.data.password, 12);
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const token = await client.query(
+      "select id,user_id from email_action_tokens where token_hash=$1 and purpose='password_reset' and consumed_at is null and expires_at>now() for update",
+      [tokenHash(body.data.token)],
+    );
+    if (!token.rows.length) {
+      await client.query("rollback");
+      return reply.code(400).send({ error: "Reset link is invalid or expired" });
+    }
+    const userId = token.rows[0].user_id;
+    await client.query("update app_users set password_hash=$2,updated_at=now() where id=$1", [userId, passwordHash]);
+    await client.query("delete from auth_sessions where user_id=$1", [userId]);
+    await client.query("update email_action_tokens set consumed_at=now() where id=$1", [token.rows[0].id]);
+    await client.query("commit");
+    clearSessionCookie(reply);
+    return { ok: true, message: "Password updated. Sign in with your new password." };
+  } catch (error) {
+    await client.query("rollback");
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to reset password" });
+  } finally { client.release(); }
+});
+
 const businessSchema = z.object({
   name: z.string().trim().min(2).max(160),
   slug: z.string().trim().toLowerCase().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
