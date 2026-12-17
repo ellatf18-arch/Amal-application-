@@ -61,6 +61,18 @@ test("authentication and tenant isolation", async () => {
   assert.equal(renamedCategory.response.status, 200);
   assert.equal(renamedCategory.data.category.name, "Hot Drinks");
 
+
+  const hideCategory = await call(`/v1/owner/businesses/${businessAId}/categories/${categoryA.data.category.id}`, {
+    method: "PATCH", cookie: firstCookie, body: { isVisible: false },
+  });
+  assert.equal(hideCategory.response.status, 200);
+  assert.equal(hideCategory.data.category.is_visible, false);
+  const showCategory = await call(`/v1/owner/businesses/${businessAId}/categories/${categoryA.data.category.id}`, {
+    method: "PATCH", cookie: firstCookie, body: { isVisible: true },
+  });
+  assert.equal(showCategory.response.status, 200);
+  assert.equal(showCategory.data.category.is_visible, true);
+
   const productA = await call(`/v1/owner/businesses/${businessAId}/products`, {
     method: "POST", cookie: firstCookie,
     body: { categoryId: categoryA.data.category.id, name: "Macchiato", priceMinor: 6500 },
