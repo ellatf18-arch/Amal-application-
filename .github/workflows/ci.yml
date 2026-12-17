@@ -41,6 +41,13 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "CREATE ROLE amal_app LOGIN PASSWORD 'amal_test_password' NOSUPERUSER NOBYPASSRLS;"
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0002_runtime_grants.sql
           psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -f database/migrations/0003_platform_admin.sql
+      - name: Seed isolated CI platform administrator
+        env:
+          PGPASSWORD: postgres
+        run: |
+          ADMIN_PASSWORD_HASH=$(cd apps/api && node --input-type=module -e "import bcrypt from 'bcryptjs'; console.log(await bcrypt.hash('CI-only-Admin-Password-9284', 12))")
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -v admin_hash="$ADMIN_PASSWORD_HASH" -c "insert into app_users(email,password_hash,display_name,is_platform_admin) values('ci-admin@example.test', :'admin_hash', 'CI Platform Admin', true)"
+          psql -h 127.0.0.1 -U postgres -d amal -v ON_ERROR_STOP=1 -c "insert into auth_sessions(user_id,token_hash,expires_at) select id, encode(digest('ci-platform-admin-session-token','sha256'),'hex'), now() + interval '1 hour' from app_users where email='ci-admin@example.test'"
       - run: pnpm typecheck
       - run: pnpm build
       - name: Start API for integration tests
@@ -57,5 +64,7 @@ jobs:
           done
           cat /tmp/amal-api.log
           exit 1
-      - name: Test authentication and tenant isolation
+      - name: Test authentication, tenant isolation and business approval
+        env:
+          TEST_ADMIN_COOKIE: amal_session=ci-platform-admin-session-token
         run: pnpm test
