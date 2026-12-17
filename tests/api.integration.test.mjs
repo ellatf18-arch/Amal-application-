@@ -41,6 +41,14 @@ test("authentication and tenant isolation", async () => {
   assert.equal(businessA.response.status, 201, JSON.stringify(businessA.data));
   const businessAId = businessA.data.business.id;
 
+
+  const profileUpdate = await call(`/v1/owner/businesses/${businessAId}`, {
+    method: "PATCH", cookie: firstCookie,
+    body: { name: "Test Cafe A Updated", description: "Independent test cafe", phone: "+251911000000", address: "Jimma" },
+  });
+  assert.equal(profileUpdate.response.status, 200, JSON.stringify(profileUpdate.data));
+  assert.equal(profileUpdate.data.business.name, "Test Cafe A Updated");
+
   const categoryA = await call(`/v1/owner/businesses/${businessAId}/categories`, {
     method: "POST", cookie: firstCookie, body: { name: "Coffee" },
   });
@@ -82,6 +90,12 @@ test("authentication and tenant isolation", async () => {
   const businessesB = await call("/v1/owner/businesses", { cookie: secondCookie });
   assert.equal(businessesB.response.status, 200);
   assert.equal(businessesB.data.businesses.length, 0);
+
+
+  const crossTenantProfile = await call(`/v1/owner/businesses/${businessAId}`, {
+    method: "PATCH", cookie: secondCookie, body: { name: "Hijacked business" },
+  });
+  assert.equal(crossTenantProfile.response.status, 403);
 
   const crossTenantRead = await call(`/v1/owner/businesses/${businessAId}/menu`, { cookie: secondCookie });
   assert.equal(crossTenantRead.response.status, 403);
