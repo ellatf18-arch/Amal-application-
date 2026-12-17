@@ -72,8 +72,39 @@ create table menu_products (
 );
 create index menu_products_business_category_idx on menu_products(business_id, category_id, sort_order);
 
--- RLS is deliberately enabled now. Policies will be added together with authenticated
--- request context and transaction-scoped tenant identity before owner CRUD is exposed.
+-- RLS policies are fail-closed for memberships and tenant-scoped for public menu reads.
+-- The API must set app.user_id transaction-locally after authenticating a user before
+-- it performs any membership lookup. Never accept this setting from an untrusted client.
 alter table business_memberships enable row level security;
 alter table menu_categories enable row level security;
 alter table menu_products enable row level security;
+
+create policy membership_self_read on business_memberships
+  for select
+  using (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+
+create policy public_read_visible_categories on menu_categories
+  for select
+  using (
+    is_visible and exists (
+      select 1 from businesses b
+      where b.id = menu_categories.business_id and b.status = 'active'
+    )
+  );
+
+create policy public_read_available_products on menu_products
+  for select
+  using (
+    is_available and exists (
+      select 1 from businesses b
+      join menu_categories c on c.business_id = b.id
+      where b.id = menu_products.business_id
+        and c.id = menu_products.category_id
+        and b.status = 'active'
+        and c.is_visible = true
+    )
+  );
+
+-- No owner write policies are defined in this foundation migration. Add them only
+-- after authenticated sessions, transaction-scoped app.user_id, role checks and
+-- cross-tenant authorization tests are in place.
