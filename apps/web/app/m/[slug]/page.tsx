@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import { MapPin, Phone, Utensils } from "lucide-react";
 
 type Product = { id: string; name: string; description: string | null; priceMinor: number; imageUrl: string | null };
@@ -15,6 +16,27 @@ async function getMenu(slug: string): Promise<MenuResponse | null> {
   } catch {
     return null;
   }
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const data = await getMenu(slug);
+  if (!data) return { title: "Menu not found | AMAL", robots: { index: false, follow: false } };
+  const title = `${data.business.name} | Digital Menu`;
+  const description = data.business.description?.slice(0, 160) || `Explore the menu and prices at ${data.business.name}.`;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const canonical = siteUrl ? `${siteUrl.replace(/\\/$/, "")}/m/${encodeURIComponent(slug)}` : undefined;
+  return {
+    title,
+    description,
+    alternates: canonical ? { canonical } : undefined,
+    openGraph: {
+      title, description, type: "website",
+      url: canonical,
+      images: data.business.coverUrl ? [{ url: data.business.coverUrl }] : undefined,
+    },
+    twitter: { card: data.business.coverUrl ? "summary_large_image" : "summary", title, description },
+  };
 }
 
 export default async function PublicMenuPage({ params }: { params: Promise<{ slug: string }> }) {
