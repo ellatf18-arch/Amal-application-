@@ -99,6 +99,13 @@ test("authentication and tenant isolation", async () => {
   assert.equal(second.response.status, 201, JSON.stringify(second.data));
   const secondCookie = cookiePair(second.setCookie);
 
+
+  const secondMe = await call("/v1/auth/me", { cookie: secondCookie });
+  assert.equal(secondMe.response.status, 200);
+  assert.equal(secondMe.data.user.isPlatformAdmin, false);
+  const adminRouteDenied = await call("/v1/platform/businesses?status=pending", { cookie: secondCookie });
+  assert.equal(adminRouteDenied.response.status, 403);
+
   const businessesB = await call("/v1/owner/businesses", { cookie: secondCookie });
   assert.equal(businessesB.response.status, 200);
   assert.equal(businessesB.data.businesses.length, 0);
