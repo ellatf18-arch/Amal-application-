@@ -34,6 +34,17 @@ test("authentication and tenant isolation", async () => {
   assert.equal("password" in first.data.user, false);
   const firstCookie = cookiePair(first.setCookie);
 
+  const unverifiedAccess = await call("/v1/owner/businesses", { cookie: firstCookie });
+  assert.equal(unverifiedAccess.response.status, 403);
+  const verifyFirst = await call("/v1/auth/verify-email", {
+    method: "POST", body: { token: first.data.verificationToken },
+  });
+  assert.equal(verifyFirst.response.status, 200, JSON.stringify(verifyFirst.data));
+  const reusedVerification = await call("/v1/auth/verify-email", {
+    method: "POST", body: { token: first.data.verificationToken },
+  });
+  assert.equal(reusedVerification.response.status, 400);
+
   const businessA = await call("/v1/owner/businesses", {
     method: "POST", cookie: firstCookie,
     body: { name: "Test Cafe A", slug: `test-cafe-a-${suffix}` },
@@ -105,6 +116,12 @@ test("authentication and tenant isolation", async () => {
   });
   assert.equal(second.response.status, 201, JSON.stringify(second.data));
   const secondCookie = cookiePair(second.setCookie);
+  const resend = await call("/v1/auth/resend-verification", { method: "POST", cookie: secondCookie, body: {} });
+  assert.equal(resend.response.status, 200, JSON.stringify(resend.data));
+  const verifySecond = await call("/v1/auth/verify-email", {
+    method: "POST", body: { token: resend.data.verificationToken },
+  });
+  assert.equal(verifySecond.response.status, 200);
 
 
   const secondMe = await call("/v1/auth/me", { cookie: secondCookie });
@@ -171,4 +188,22 @@ test("authentication and tenant isolation", async () => {
 
   const logout = await call("/v1/auth/logout", { method: "POST", cookie: firstCookie, body: {} });
   assert.equal(logout.response.status, 200);
+
+  const forgot = await call("/v1/auth/forgot-password", {
+    method: "POST", body: { email: `owner-a-${suffix}@example.test` },
+  });
+  assert.equal(forgot.response.status, 200);
+  assert.ok(forgot.data.resetToken);
+  const resetPassword = await call("/v1/auth/reset-password", {
+    method: "POST", body: { token: forgot.data.resetToken, password: "NewCorrectHorseBattery57!" },
+  });
+  assert.equal(resetPassword.response.status, 200, JSON.stringify(resetPassword.data));
+  const oldPasswordLogin = await call("/v1/auth/login", {
+    method: "POST", body: { email: `owner-a-${suffix}@example.test`, password },
+  });
+  assert.equal(oldPasswordLogin.response.status, 401);
+  const newPasswordLogin = await call("/v1/auth/login", {
+    method: "POST", body: { email: `owner-a-${suffix}@example.test`, password: "NewCorrectHorseBattery57!" },
+  });
+  assert.equal(newPasswordLogin.response.status, 200);
 });
