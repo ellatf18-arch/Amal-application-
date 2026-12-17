@@ -1,0 +1,352 @@
+import "dotenv/config";
+import { createHash, randomBytes } from "node:crypto";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import rateLimit from "@fastify/rate-limit";
+import bcrypt from "bcryptjs";
+import pg from "pg";
+import { z } from "zod";
+
+const app = Fastify({ logger: true, trustProxy: false, bodyLimit: 1_048_576 });
+const pool = process.env.DATABASE_URL
+  ? new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30_000 })
+  : null;
+const port = Number(process.env.API_PORT ?? 4000);
+const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
+const cookieName = "amal_session";
+const cookieSecure = process.env.COOKIE_SECURE === "true";
+const sessionDays = 14;
+
+await app.register(cookie);
+await app.register(cors, { origin: webOrigin, credentials: true, methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"] });
+await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+
+app.addHook("preHandler", async (request, reply) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && request.url.startsWith("/v1/")) {
+    if (request.headers.origin !== webOrigin) {
+      return reply.code(403).send({ error: "Request origin is not allowed" });
+    }
+  }
+});
+
+type AuthUser = { id: string; email: string; displayName: string };
+type DbClient = pg.PoolClient;
+
+function requirePool(): pg.Pool {
+  if (!pool) throw new Error("DATABASE_URL is not configured");
+  return pool;
+}
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+function setSessionCookie(reply: FastifyReply, token: string): void {
+  reply.setCookie(cookieName, token, {
+    httpOnly: true, secure: cookieSecure, sameSite: "lax", path: "/",
+    maxAge: sessionDays * 24 * 60 * 60,
+  });
+}
+function clearSessionCookie(reply: FastifyReply): void {
+  reply.clearCookie(cookieName, { httpOnly: true, secure: cookieSecure, sameSite: "lax", path: "/" });
+}
+async function issueSession(client: DbClient, userId: string, reply: FastifyReply): Promise<void> {
+  const token = randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + sessionDays * 86400_000);
+  await client.query(
+    "insert into auth_sessions(user_id, token_hash, expires_at) values ($1, $2, $3)",
+    [userId, tokenHash(token), expires],
+  );
+  setSessionCookie(reply, token);
+}
+async function authenticate(request: FastifyRequest): Promise<AuthUser | null> {
+  const token = request.cookies[cookieName];
+  if (!token || !pool) return null;
+  const result = await pool.query(
+    \`select u.id, u.email, u.display_name
+     from auth_sessions s join app_users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > now()
+     limit 1\`,
+    [tokenHash(token)],
+  );
+  if (!result.rowCount) return null;
+  return { id: result.rows[0].id, email: result.rows[0].email, displayName: result.rows[0].display_name };
+}
+async function requireUser(request: FastifyRequest, reply: FastifyReply): Promise<AuthUser | null> {
+  const user = await authenticate(request);
+  if (!user) {
+    reply.code(401).send({ error: "Please sign in to continue" });
+    return null;
+  }
+  return user;
+}
+async function withUser<T>(userId: string, work: (client: DbClient) => Promise<T>): Promise<T> {
+  const db = requirePool();
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('app.user_id', $1, true)", [userId]);
+    const value = await work(client);
+    await client.query("commit");
+    return value;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function membership(client: DbClient, userId: string, businessId: string, roles: string[] = ["owner", "manager", "editor"]): Promise<boolean> {
+  const result = await client.query(
+    "select 1 from business_memberships where user_id=$1 and business_id=$2 and role = any($3::text[]) limit 1",
+    [userId, businessId, roles],
+  );
+  return result.rowCount > 0;
+}
+function safeError(error: unknown): string {
+  if (error instanceof Error && error.message === "DATABASE_URL is not configured") return error.message;
+  return "The request could not be completed";
+}
+
+app.get("/health", async (_request, reply) => {
+  if (!pool) return reply.code(503).send({ status: "not_ready", database: "not configured" });
+  try {
+    await pool.query("select 1");
+    return { status: "ok", database: "connected" };
+  } catch (error) {
+    app.log.error(error);
+    return reply.code(503).send({ status: "not_ready", database: "unavailable" });
+  }
+});
+
+const credentialsSchema = z.object({
+  email: z.string().email().max(320).transform(v => v.trim().toLowerCase()),
+  password: z.string().min(10).max(72),
+  displayName: z.string().trim().min(2).max(160),
+});
+app.post("/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const parsed = credentialsSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Enter a valid email, name and password (10–72 characters)." });
+  const db = requirePool();
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const inserted = await client.query(
+      "insert into app_users(email,password_hash,display_name) values($1,$2,$3) returning id,email,display_name",
+      [parsed.data.email, passwordHash, parsed.data.displayName],
+    );
+    const user = inserted.rows[0];
+    await issueSession(client, user.id, reply);
+    await client.query("commit");
+    return reply.code(201).send({ user: { id: user.id, email: user.email, displayName: user.display_name } });
+  } catch (error) {
+    await client.query("rollback");
+    if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "An account with this email already exists" });
+    request.log.error(error);
+    clearSessionCookie(reply);
+    return reply.code(503).send({ error: safeError(error) });
+  } finally { client.release(); }
+});
+
+const loginSchema = credentialsSchema.pick({ email: true, password: true });
+app.post("/v1/auth/login", { config: { rateLimit: { max: 8, timeWindow: "15 minutes" } } }, async (request, reply) => {
+  const parsed = loginSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Enter a valid email and password." });
+  const db = requirePool();
+  const result = await db.query("select id,email,display_name,password_hash from app_users where email=$1 limit 1", [parsed.data.email]);
+  const user = result.rows[0];
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
+    return reply.code(401).send({ error: "Email or password is incorrect" });
+  }
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    await issueSession(client, user.id, reply);
+    await client.query("commit");
+    return { user: { id: user.id, email: user.email, displayName: user.display_name } };
+  } catch (error) {
+    await client.query("rollback");
+    request.log.error(error);
+    clearSessionCookie(reply);
+    return reply.code(503).send({ error: "Unable to create a session" });
+  } finally { client.release(); }
+});
+
+app.get("/v1/auth/me", async (request, reply) => {
+  const user = await authenticate(request);
+  if (!user) return reply.code(401).send({ error: "Not signed in" });
+  return { user };
+});
+app.post("/v1/auth/logout", async (request, reply) => {
+  const token = request.cookies[cookieName];
+  if (token && pool) await pool.query("delete from auth_sessions where token_hash=$1", [tokenHash(token)]);
+  clearSessionCookie(reply);
+  return { ok: true };
+});
+
+const businessSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  slug: z.string().trim().toLowerCase().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  description: z.string().trim().max(2000).optional(),
+  phone: z.string().trim().max(40).optional(),
+  address: z.string().trim().max(300).optional(),
+});
+app.post("/v1/owner/businesses", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const parsed = businessSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: "Check the business name and menu address." });
+  try {
+    const business = await withUser(user.id, async client => {
+      const created = await client.query(
+        \`insert into businesses(name,slug,description,phone,address,created_by)
+         values($1,$2,$3,$4,$5,$6)
+         returning id,name,slug,status,currency\`,
+        [parsed.data.name, parsed.data.slug, parsed.data.description ?? null, parsed.data.phone ?? null, parsed.data.address ?? null, user.id],
+      );
+      await client.query(
+        "insert into business_memberships(business_id,user_id,role) values($1,$2,'owner')",
+        [created.rows[0].id, user.id],
+      );
+      return created.rows[0];
+    });
+    return reply.code(201).send({ business });
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "That menu address is already in use" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to register the business" });
+  }
+});
+
+app.get("/v1/owner/businesses", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  try {
+    return await withUser(user.id, async client => {
+      const result = await client.query(
+        \`select b.id,b.name,b.slug,b.status,b.currency,m.role
+         from businesses b join business_memberships m on m.business_id=b.id
+         where m.user_id=$1 order by b.created_at desc\`,
+        [user.id],
+      );
+      return { businesses: result.rows };
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to load businesses" });
+  }
+});
+
+const categorySchema = z.object({ name: z.string().trim().min(1).max(100), description: z.string().trim().max(500).optional() });
+app.post("/v1/owner/businesses/:businessId/categories", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid() }).safeParse(request.params);
+  const body = categorySchema.safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid category details" });
+  try {
+    const category = await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const result = await client.query(
+        "insert into menu_categories(business_id,name,description) values($1,$2,$3) returning id,name,description,sort_order,is_visible",
+        [params.data.businessId, body.data.name, body.data.description ?? null],
+      );
+      return result.rows[0];
+    });
+    return reply.code(201).send({ category });
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if ((error as { code?: string }).code === "23505") return reply.code(409).send({ error: "This category already exists" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to create category" });
+  }
+});
+
+const productSchema = z.object({
+  categoryId: z.string().uuid(),
+  name: z.string().trim().min(1).max(160),
+  description: z.string().trim().max(1000).optional(),
+  priceMinor: z.number().int().min(0).max(2_000_000_000),
+  imageUrl: z.string().url().max(2048).optional(),
+});
+app.post("/v1/owner/businesses/:businessId/products", async (request, reply) => {
+  const user = await requireUser(request, reply);
+  if (!user) return;
+  const params = z.object({ businessId: z.string().uuid() }).safeParse(request.params);
+  const body = productSchema.safeParse(request.body);
+  if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid product details" });
+  try {
+    const product = await withUser(user.id, async client => {
+      if (!(await membership(client, user.id, params.data.businessId))) throw new Error("FORBIDDEN");
+      const result = await client.query(
+        \`insert into menu_products(business_id,category_id,name,description,price_minor,image_url)
+         values($1,$2,$3,$4,$5,$6)
+         returning id,category_id,name,description,price_minor,image_url,is_available\`,
+        [params.data.businessId, body.data.categoryId, body.data.name, body.data.description ?? null, body.data.priceMinor, body.data.imageUrl ?? null],
+      );
+      return result.rows[0];
+    });
+    return reply.code(201).send({ product });
+  } catch (error) {
+    if (error instanceof Error && error.message === "FORBIDDEN") return reply.code(403).send({ error: "You do not have permission to edit this business" });
+    if ((error as { code?: string }).code === "23503") return reply.code(400).send({ error: "The selected category does not belong to this business" });
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to create product" });
+  }
+});
+
+const slugParams = z.object({ slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) });
+app.get("/v1/public/menus/:slug", async (request, reply) => {
+  const parsed = slugParams.safeParse(request.params);
+  if (!parsed.success) return reply.code(400).send({ error: "Invalid menu address" });
+  const db = requirePool();
+  try {
+    const businessResult = await db.query(
+      "select id,name,slug,description,logo_url,cover_url,phone,address,currency from businesses where slug=$1 and status='active' limit 1",
+      [parsed.data.slug],
+    );
+    if (!businessResult.rowCount) return reply.code(404).send({ error: "Menu not found" });
+    const business = businessResult.rows[0];
+    const menuResult = await db.query(
+      \`select c.id as category_id,c.name as category_name,c.sort_order as category_sort,
+              p.id as product_id,p.name as product_name,p.description as product_description,
+              p.price_minor,p.image_url,p.is_available,p.sort_order as product_sort
+       from menu_categories c
+       left join menu_products p on p.category_id=c.id and p.business_id=c.business_id
+       where c.business_id=$1 and c.is_visible=true
+       order by c.sort_order,c.name,p.sort_order,p.name\`,
+      [business.id],
+    );
+    const categories = new Map<string, { id: string; name: string; products: unknown[] }>();
+    for (const row of menuResult.rows) {
+      if (!categories.has(row.category_id)) categories.set(row.category_id, { id: row.category_id, name: row.category_name, products: [] });
+      if (row.product_id && row.is_available) categories.get(row.category_id)!.products.push({
+        id: row.product_id, name: row.product_name, description: row.product_description,
+        priceMinor: row.price_minor, imageUrl: row.image_url,
+      });
+    }
+    return {
+      business: { id: business.id, name: business.name, slug: business.slug, description: business.description,
+        logoUrl: business.logo_url, coverUrl: business.cover_url, phone: business.phone,
+        address: business.address, currency: business.currency },
+      categories: [...categories.values()],
+    };
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(503).send({ error: "Unable to load menu" });
+  }
+});
+
+app.setErrorHandler((error, request, reply) => {
+  request.log.error(error);
+  if (error.validation) return reply.code(400).send({ error: "Invalid request" });
+  return reply.code(500).send({ error: "Internal server error" });
+});
+app.addHook("onClose", async () => { await pool?.end(); });
+
+try {
+  await app.listen({ host: "0.0.0.0", port });
+} catch (error) {
+  app.log.error(error);
+  process.exit(1);
+}
