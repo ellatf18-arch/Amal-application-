@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowUpRight, ChefHat, CirclePlus, LogOut, Menu as MenuIcon, Plus, QrCode, Store, Utensils } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
