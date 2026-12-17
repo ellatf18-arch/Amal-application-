@@ -80,16 +80,17 @@ const mailTransport = process.env.SMTP_HOST ? nodemailer.createTransport({
   auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } : undefined,
 }) : null;
 
-async function sendActionEmail(to: string, subject: string, textBody: string, htmlBody: string): Promise<void> {
+async function sendActionEmail(to: string, subject: string, textBody: string, htmlBody: string): Promise<boolean> {
   if (mailTransport) {
     await mailTransport.sendMail({
       from: process.env.EMAIL_FROM ?? "AMAL <no-reply@amal.et>",
       to, subject, text: textBody, html: htmlBody,
     });
-    return;
+    return true;
   }
   if (process.env.NODE_ENV === "production") throw new Error("SMTP email delivery is not configured");
   app.log.info({ to, subject, textBody }, "AMAL development email (configure SMTP for delivery)");
+  return false;
 }
 
 async function createActionToken(client: DbClient, userId: string, purpose: "email_verification" | "password_reset", minutes: number): Promise<string> {
@@ -101,9 +102,9 @@ async function createActionToken(client: DbClient, userId: string, purpose: "ema
   return token;
 }
 
-async function deliverVerificationEmail(user: { email: string; displayName: string }, token: string): Promise<void> {
+async function deliverVerificationEmail(user: { email: string; displayName: string }, token: string): Promise<boolean> {
   const url = `${webOrigin}/verify-email?token=${encodeURIComponent(token)}`;
-  await sendActionEmail(
+  return sendActionEmail(
     user.email,
     "Verify your AMAL email address",
     `Hello ${user.displayName}, verify your AMAL account by opening: ${url}`,
@@ -111,9 +112,9 @@ async function deliverVerificationEmail(user: { email: string; displayName: stri
   );
 }
 
-async function deliverPasswordResetEmail(user: { email: string; displayName: string }, token: string): Promise<void> {
+async function deliverPasswordResetEmail(user: { email: string; displayName: string }, token: string): Promise<boolean> {
   const url = `${webOrigin}/reset-password?token=${encodeURIComponent(token)}`;
-  await sendActionEmail(
+  return sendActionEmail(
     user.email,
     "Reset your AMAL password",
     `Hello ${user.displayName}, reset your AMAL password by opening: ${url}`,
@@ -194,7 +195,7 @@ app.post("/v1/auth/register", { config: { rateLimit: { max: 5, timeWindow: "15 m
     await issueSession(client, user.id, reply);
     await client.query("commit");
     let emailSent = true;
-    try { await deliverVerificationEmail({ email: user.email, displayName: user.display_name }, verificationToken); }
+    try { emailSent = await deliverVerificationEmail({ email: user.email, displayName: user.display_name }, verificationToken); }
     catch (mailError) { emailSent = false; request.log.error(mailError); }
     return reply.code(201).send({
       user: { id: user.id, email: user.email, displayName: user.display_name, emailVerified: false },
@@ -291,8 +292,8 @@ app.post("/v1/auth/resend-verification", { config: { rateLimit: { max: 3, timeWi
     return reply.code(503).send({ error: "Unable to create verification link" });
   } finally { client.release(); }
   try {
-    await deliverVerificationEmail({ email: user.email, displayName: user.displayName }, token);
-    return { ok: true, message: "A new verification email has been sent", ...(process.env.NODE_ENV === "test" ? { verificationToken: token } : {}) };
+    const sent = await deliverVerificationEmail({ email: user.email, displayName: user.displayName }, token);
+    return { ok: true, message: sent ? "A new verification email has been sent" : "SMTP is not configured; the development link was written to the API log", ...(process.env.NODE_ENV === "test" ? { verificationToken: token } : {}) };
   } catch (error) {
     request.log.error(error);
     return reply.code(503).send({ error: "Email delivery is unavailable. Please try again later." });
