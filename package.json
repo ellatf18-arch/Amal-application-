@@ -7,6 +7,7 @@
     "node": ">=20.11"
   },
   "scripts": {
+    "predev": "pnpm install --no-frozen-lockfile",
     "dev": "pnpm --parallel --filter @amal/api --filter @amal/web dev",
     "build": "pnpm --filter @amal/api build && pnpm --filter @amal/web build",
     "typecheck": "pnpm --filter @amal/api typecheck && pnpm --filter @amal/web typecheck",
